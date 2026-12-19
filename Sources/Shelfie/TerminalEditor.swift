@@ -30,6 +30,9 @@ struct TerminalEditor: View {
         }
         .font(.system(.body, design: .monospaced))
         .background(Color(nsColor: .textBackgroundColor).opacity(0.5))
+        // macOS puts the cursor in the first field and selects it all, so a stray key would replace the note.
+        // Start with nothing focused; click a line to edit it.
+        .task { NSApp.keyWindow?.makeFirstResponder(nil) }
     }
 
     // MARK: - The function, line by line
@@ -41,10 +44,11 @@ struct TerminalEditor: View {
             line(next(), "note", hint: "Shown as a comment and in the list") {
                 HStack(spacing: 0) {
                     Text("# ").foregroundStyle(.secondary)
+                    // A width instead of fixedSize: while editing, a fixed size field grows over the "# ".
                     TextField("note", text: shortcut.note, prompt: Text("what it does"))
                         .textFieldStyle(.plain)
                         .foregroundStyle(.secondary)
-                        .fixedSize()
+                        .frame(minWidth: 120, maxWidth: 460, alignment: .leading)
                 }
             }
             line(next(), "group") {

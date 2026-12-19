@@ -20,7 +20,7 @@ struct ShortcutEditor: View {
             ToolbarItem {
                 let s = shortcut.wrappedValue
                 Button { Runner.run(s, store: store) } label: {
-                    Label("Try in \(TerminalApp.current.title)", systemImage: "play.fill")
+                    Label(runTitle(s), systemImage: "play.fill")
                         .labelStyle(.titleAndIcon)
                 }
                 .help(runHelp(s))
@@ -290,6 +290,15 @@ struct ShortcutEditor: View {
     }
 
     // MARK: - Helpers
+
+    /// What the button does for this kind: "Try in Terminal", "Open PhpStorm", "Open Folder".
+    private func runTitle(_ s: Shortcut) -> String {
+        switch s.kind {
+        case .openApp: s.appName.isEmpty ? "Open App" : "Open \(s.appName)"
+        case .goToFolder: "Open Folder"
+        case .command: "Try in \(TerminalApp.current.title)"
+        }
+    }
 
     private func runHelp(_ s: Shortcut) -> String {
         switch s.kind {
