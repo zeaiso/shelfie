@@ -66,4 +66,24 @@ final class GroupColorTests: XCTestCase {
         XCTAssertEqual(store.color(ofGroup: "Work"), .blue)
         XCTAssertNil(store.groupNameProblem("Work", renaming: "Work"), "keeping its own name is fine")
     }
+
+    func testHexColorsAreReadAndSaved() {
+        XCTAssertEqual(GroupColor(saved: "ff8800")?.rawValue, "#FF8800")
+        XCTAssertEqual(GroupColor(saved: "#1a2B3c")?.rawValue, "#1A2B3C")
+        XCTAssertEqual(GroupColor(saved: "teal"), .teal)
+        XCTAssertNil(GroupColor(saved: "#12345"))
+        XCTAssertNil(GroupColor(saved: "#GGGGGG"))
+        XCTAssertNil(GroupColor(saved: "pink"))
+        XCTAssertEqual(GroupColor(saved: "#FF8800")?.hex, "#FF8800")
+        XCTAssertTrue(GroupColor(saved: "#FF8800")!.isCustom)
+        XCTAssertFalse(GroupColor.blue.isCustom)
+    }
+
+    func testAHexColorSurvivesSavingAndLoading() {
+        let defaults = UserDefaults(suiteName: "shelfie-test-\(UUID().uuidString)")!
+        GroupColors.save(["Work": GroupColor(saved: "#FF8800")!, "Git": .orange], defaults)
+        let loaded = GroupColors.load(defaults)
+        XCTAssertEqual(loaded["Work"]?.rawValue, "#FF8800")
+        XCTAssertEqual(loaded["Git"], .orange)
+    }
 }

@@ -30,6 +30,8 @@ struct ShelfieApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Shortcut…") { store.startCreating() }
                     .keyboardShortcut("n")
+                Button("New Group…") { store.section = .mine; store.groupSheet = GroupSheetRequest() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Duplicate Shortcut") {
                     if let id = store.selection { store.duplicate(id) }
                 }

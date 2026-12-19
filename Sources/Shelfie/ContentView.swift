@@ -133,18 +133,7 @@ struct ContentView: View {
                 }
                 .onMove { store.moveGroups(from: $0, to: $1) }
             } header: {
-                HStack {
-                    Text("Groups")
-                    Spacer()
-                    Button {
-                        store.groupSheet = GroupSheetRequest()
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .buttonStyle(.borderless)
-                    .help("New Group")
-                    .accessibilityLabel("New Group")
-                }
+                GroupsHeader()
             }
         }
         .safeAreaInset(edge: .bottom) { StatusPanel() }
@@ -329,6 +318,36 @@ struct MyShortcutsList: View {
     }
 }
 
+/// "Groups" over the sidebar's groups, with a quiet + that shows while the pointer is over it,
+/// like the controls in Finder's and Mail's sidebars.
+struct GroupsHeader: View {
+    @Environment(ShortcutStore.self) private var store
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Groups")
+            Spacer()
+            Button {
+                store.groupSheet = GroupSheetRequest()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 18, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .opacity(hovering || store.groups.isEmpty ? 1 : 0)
+            .help("New Group")
+            .accessibilityLabel("New Group")
+        }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .contextMenu { Button("New Group…") { store.groupSheet = GroupSheetRequest() } }
+    }
+}
+
 /// What a group's right-click menu offers, in the sidebar and in the list.
 struct GroupMenu: View {
     @Environment(ShortcutStore.self) private var store
@@ -344,6 +363,8 @@ struct GroupMenu: View {
                     Label { Text(color.title) } icon: { Image(nsImage: color.dot) }
                 }
             }
+            Divider()
+            Button("Custom…") { store.groupSheet = GroupSheetRequest(editing: group) }
         }
         Divider()
         Button("Delete Group…") { store.deletingGroup = group }

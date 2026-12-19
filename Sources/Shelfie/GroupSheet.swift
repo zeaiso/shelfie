@@ -20,6 +20,7 @@ struct GroupSheet: View {
 
     @State private var name = ""
     @State private var color = GroupColor.blue
+    @State private var hexText = ""
     @FocusState private var nameFocused: Bool
 
     private var problem: String? { store.groupNameProblem(name, renaming: editing) }
@@ -62,6 +63,31 @@ struct GroupSheet: View {
                     }
                 }
                 .padding(.leading, 4)
+
+                // Any other color: pick it, or type its hex code.
+                HStack(spacing: 8) {
+                    ColorPicker("Custom color", selection: Binding(
+                        get: { color.color },
+                        set: { if let hex = GroupColor.hex(of: $0), let c = GroupColor(saved: hex) { color = c } }),
+                                supportsOpacity: false)
+                        .labelsHidden()
+                        .overlay(Circle().stroke(Color.primary, lineWidth: color.isCustom ? 2 : 0).padding(-3).allowsHitTesting(false))
+                        .help("Pick any color")
+                    TextField("Hex", text: $hexText, prompt: Text("#FF8800"))
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(.body, design: .monospaced))
+                        .frame(width: 100)
+                        .onChange(of: hexText) { _, text in
+                            if let c = GroupColor(saved: text), GroupColor.normalizedHex(text) != nil, c.rawValue != color.hex {
+                                color = c
+                            }
+                        }
+                    if !hexText.isEmpty && GroupColor.normalizedHex(hexText) == nil {
+                        Text("Six digits, like #FF8800").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.leading, 2)
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -92,7 +118,11 @@ struct GroupSheet: View {
         }
         .padding(20)
         .frame(width: 420)
+        .onChange(of: color) { _, c in
+            if GroupColor.normalizedHex(hexText) != c.hex { hexText = c.hex }
+        }
         .onAppear {
+            defer { hexText = color.hex }
             if let editing {
                 name = editing
                 color = store.color(ofGroup: editing)
