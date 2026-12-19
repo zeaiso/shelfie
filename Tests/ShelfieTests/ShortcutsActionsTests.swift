@@ -27,4 +27,37 @@ final class ShortcutsActionsTests: XCTestCase {
             in: FileManager.default.temporaryDirectory.path)
         XCTAssertEqual(output, "x; echo injected\n$HOME\n$(whoami)")
     }
+
+    /// Something put in the background can't keep the run going past its limit, or outlive it.
+    func testTheTimeLimitAlsoStopsBackgroundedCommands() async throws {
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("shelfie-bg-\(UUID().uuidString)")
+        let start = Date()
+        do {
+            _ = try await BackgroundShell.run("(sleep 3; touch '\(marker.path)') & sleep 30",
+                                              in: FileManager.default.temporaryDirectory.path, timeout: 1)
+            XCTFail("should have stopped")
+        } catch let error as ActionError {
+            XCTAssertTrue(error.message.hasPrefix("Stopped after 1 seconds"))
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 4)
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path), "the background job outlived the run")
+    }
+
+    func testABackgroundJobDoesntKeepAFinishedRunWaiting() async throws {
+        let start = Date()
+        let output = try await BackgroundShell.run("sleep 20 & echo done",
+                                                   in: FileManager.default.temporaryDirectory.path, timeout: 10)
+        XCTAssertEqual(output, "done")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+    }
+
+    func testEndlessOutputIsCutOff() async throws {
+        do {
+            _ = try await BackgroundShell.run("yes", in: FileManager.default.temporaryDirectory.path, timeout: 20)
+            XCTFail("should have stopped")
+        } catch let error as ActionError {
+            XCTAssertTrue(error.message.hasPrefix("Stopped: it printed more than"))
+        }
+    }
 }
