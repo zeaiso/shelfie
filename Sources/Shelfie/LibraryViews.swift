@@ -37,6 +37,8 @@ struct IdeaCards: View {
     @Environment(ShortcutStore.self) private var store
     let topic: String?
     let search: String
+    /// The idea whose page is open, instead of the cards.
+    @State private var open: Idea.ID?
 
     private var ideas: [Idea] {
         if !search.isEmpty {
@@ -51,10 +53,22 @@ struct IdeaCards: View {
     private var title: String { search.isEmpty ? (topic ?? "Ideas") : "Results" }
 
     var body: some View {
+        Group {
+            if let id = open, let idea = store.ideas.first(where: { $0.id == id }) {
+                IdeaPage(idea: idea, back: search.isEmpty ? (topic ?? "Ideas") : "Results") { open = nil }
+            } else {
+                cards
+            }
+        }
+        .onChange(of: topic) { open = nil }
+        .onChange(of: search) { open = nil }
+    }
+
+    private var cards: some View {
         let ideas = ideas
         let missing = ideas.filter { !store.hasShortcut(named: $0.shortcut.name) }
         let added = ideas.count - missing.count
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(title).font(.title3.weight(.semibold))
                 Text("\(ideas.count) idea\(ideas.count == 1 ? "" : "s")" + (added > 0 ? " · \(added) added" : ""))
@@ -74,7 +88,7 @@ struct IdeaCards: View {
                     ContentUnavailableView.search(text: search).padding(.top, 60)
                 } else {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 14)], spacing: 14) {
-                        ForEach(ideas) { IdeaCard(idea: $0) }
+                        ForEach(ideas) { idea in IdeaCard(idea: idea) { open = idea.id } }
                     }
                     .padding(20)
                 }
@@ -92,14 +106,14 @@ struct IdeaCards: View {
     private var footnote: String {
         let group = search.isEmpty ? ideas.first?.category : nil
         let lands = group.map { "Added ideas land in the \($0) group." } ?? "Added ideas land in their topic's group."
-        return lands + " Click a card to see its code before you add it."
+        return lands + " Click a card to see what it does before you add it."
     }
 }
 
 private struct IdeaCard: View {
     @Environment(ShortcutStore.self) private var store
     let idea: Idea
-    @State private var showCode = false
+    let openPage: () -> Void
     @State private var hovering = false
 
     var body: some View {
@@ -140,59 +154,113 @@ private struct IdeaCard: View {
             .stroke(hovering ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor)))
         .contentShape(RoundedRectangle(cornerRadius: 10))
         .onHover { hovering = $0 }
-        .onTapGesture { showCode = true }
-        .popover(isPresented: $showCode, arrowEdge: .bottom) { IdeaPreview(idea: idea) }
-        .help("Click to see the code")
+        .onTapGesture(perform: openPage)
+        .help("Click to see what it does")
     }
 }
 
-/// What an idea does, shown before it's added.
-struct IdeaPreview: View {
+/// One idea on its own page: what it does, how to type it, what it needs and its code, before it's added.
+struct IdeaPage: View {
     @Environment(ShortcutStore.self) private var store
     let idea: Idea
+    let back: String
+    let close: () -> Void
 
     var body: some View {
         let s = idea.shortcut
         let added = store.shortcuts.first { $0.name == s.name }
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                ShortcutIcon(shortcut: s, size: 36)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s.name).font(.system(.title3, design: .monospaced).weight(.semibold))
-                    Text(idea.summary).foregroundStyle(.secondary)
-                }
-            }
-            LabeledContent("Type") { Text(idea.usage).font(.system(.body, design: .monospaced)) }
-            LabeledContent("Kind", value: s.kind.title)
-            if let requirement = idea.requirement {
-                LabeledContent("Needs", value: requirement)
-            }
-            if s.kind == .goToFolder, !FileManager.default.fileExists(atPath: (s.folderPath as NSString).expandingTildeInPath) {
-                Label("This folder doesn't exist on your Mac. You can pick another one after adding it.",
-                      systemImage: "info.circle")
-                    .foregroundStyle(.secondary)
-            }
-            CodeBlock(code: s.kind == .command ? s.command : ShellGenerator.function(for: s))
+        VStack(spacing: 0) {
             HStack {
+                Button(action: close) {
+                    Label(back, systemImage: "chevron.left")
+                }
+                .buttonStyle(.borderless)
+                .keyboardShortcut(.cancelAction)
+                .help("Back to \(back)")
                 Spacer()
-                if let added {
-                    Button("Show in My Shortcuts") {
-                        store.section = .mine
-                        store.selection = added.id
+            }
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            Divider()
+
+            Form {
+                Section {
+                    HStack(spacing: 14) {
+                        ShortcutIcon(shortcut: s, size: 52)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(s.name).font(.system(size: 24, weight: .semibold, design: .monospaced))
+                            Text(idea.summary).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if let added {
+                            Button("Show in My Shortcuts") {
+                                store.groupFilter = nil
+                                store.section = .mine
+                                store.selection = added.id
+                            }
+                        } else {
+                            Button {
+                                store.adopt(s, select: false)
+                                store.flash("Added “\(s.name)” to My Shortcuts")
+                            } label: {
+                                Label("Add", systemImage: "plus")
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
                     }
-                } else {
-                    Button {
-                        store.adopt(s, select: false)
-                        store.flash("Added “\(s.name)” to My Shortcuts")
-                    } label: {
-                        Label("Add", systemImage: "plus")
+                    .padding(.vertical, 4)
+                }
+
+                Section("What it does") {
+                    Text(explanation(s))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let requirement = idea.requirement {
+                        LabeledContent("Needs", value: requirement)
                     }
-                    .buttonStyle(.borderedProminent)
+                    if s.kind == .goToFolder, !FileManager.default.fileExists(atPath: (s.folderPath as NSString).expandingTildeInPath) {
+                        Label("This folder doesn't exist on your Mac. You can pick another one after adding it.",
+                              systemImage: "info.circle")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                Section("How to use it") {
+                    LabeledContent("Type in the terminal") {
+                        Text(idea.usage).font(.system(.body, design: .monospaced))
+                    }
+                    LabeledContent("Kind", value: s.kind.title)
+                    LabeledContent("Lands in the group", value: idea.category)
+                }
+
+                Section("Code") {
+                    CodeBlock(code: s.kind == .command ? s.command : ShellGenerator.function(for: s))
+                }
+
+                if added != nil {
+                    Section {
+                        Label("Already in My Shortcuts. Changes you make there stay yours.", systemImage: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    }
                 }
             }
+            .formStyle(.grouped)
         }
-        .padding(16)
-        .frame(width: 420)
+    }
+
+    /// What happens when you type it, in plain words.
+    private func explanation(_ s: Shortcut) -> String {
+        switch s.kind {
+        case .openApp:
+            return "Typing \(s.name) opens the folder you're in with \(s.appName.isEmpty ? "an app" : s.appName). Add a file's name to open that instead."
+        case .goToFolder:
+            return "Typing \(s.name) takes you to \((s.folderPath as NSString).abbreviatingWithTildeInPath), from wherever you are."
+        case .command:
+            let lines = s.command.split(separator: "\n").count
+            let runs = lines > 1 ? "runs the \(lines) lines of code below, one after another" : "runs the command below"
+            let extra = idea.usage.dropFirst(s.name.count).trimmingCharacters(in: .whitespaces)
+            return extra.isEmpty
+                ? "Typing \(s.name) \(runs), so you don't have to remember it."
+                : "Typing \(idea.usage) \(runs), with what you typed after the name (\(extra)) filled in."
+        }
     }
 }
 
