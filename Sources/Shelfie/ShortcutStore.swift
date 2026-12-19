@@ -256,8 +256,10 @@ final class ShortcutStore {
 
     /// Adds the shortcuts of a plan the user confirmed.
     func apply(_ plan: ImportPlan) {
-        shortcuts.append(contentsOf: plan.toAdd.filter { !hasShortcut(named: $0.name) })
-        flash("Imported \(plan.toAdd.count), skipped \(plan.skipped) already there")
+        let new = plan.toAdd.filter { !hasShortcut(named: $0.name) }
+        shortcuts.append(contentsOf: new)
+        let off = new.filter { !$0.isEnabled }.count
+        flash("Imported \(new.count), skipped \(plan.skipped) already there" + (off > 0 ? ", \(off) turned off" : ""))
     }
 
     // MARK: - Persistence
