@@ -132,15 +132,19 @@ struct ContentView: View {
                     .contextMenu { GroupMenu(group: group) }
                 }
                 .onMove { store.moveGroups(from: $0, to: $1) }
-                Button {
-                    store.groupSheet = GroupSheetRequest()
-                } label: {
-                    Label("New Group", systemImage: "plus")
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
             } header: {
-                Text("Groups")
+                HStack {
+                    Text("Groups")
+                    Spacer()
+                    Button {
+                        store.groupSheet = GroupSheetRequest()
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("New Group")
+                    .accessibilityLabel("New Group")
+                }
             }
         }
         .safeAreaInset(edge: .bottom) { StatusPanel() }
@@ -285,12 +289,9 @@ struct MyShortcutsList: View {
 
     private func header(_ group: String) -> some View {
         HStack(spacing: 6) {
-            if !group.isEmpty {
-                RoundedRectangle(cornerRadius: 1.5)
-                    .fill(store.color(ofGroup: group).color)
-                    .frame(width: 3, height: 12)
-            }
+            // The group's name in its color, so the list matches the tiles below it.
             Text(group.isEmpty ? "No Group" : group)
+                .foregroundStyle(group.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(store.color(ofGroup: group).color))
             Spacer()
             Text("\(store.shortcuts.filter { $0.group == group }.count)")
                 .monospacedDigit()

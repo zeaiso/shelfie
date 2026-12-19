@@ -67,8 +67,8 @@ struct GroupSheet: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Preview").font(.callout).foregroundStyle(.secondary)
                 HStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(color.color).frame(width: 3, height: 14)
-                    Text(name.isEmpty ? "Work" : name).font(.callout.weight(.semibold))
+                    Image(systemName: "folder.fill").foregroundStyle(color.color)
+                    Text(name.isEmpty ? "Work" : name).font(.callout.weight(.semibold)).foregroundStyle(color.color)
                     Spacer()
                     SymbolTile(symbol: "terminal", color: color.color, size: 24)
                     SymbolTile(symbol: "folder", color: color.color, size: 24)
