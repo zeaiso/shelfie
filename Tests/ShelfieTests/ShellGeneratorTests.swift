@@ -295,6 +295,17 @@ final class ShellGeneratorTests: XCTestCase {
         XCTAssertTrue(script.contains("\necho new\n"))
         XCTAssertFalse(script.contains("echo old"))
     }
+
+    func testALineBreakInANoteNeverBecomesCode() throws {
+        for breakText in ["\r\n", "\n", "\r", "\u{2028}", "\u{85}"] {
+            let s = Shortcut(name: "dl", kind: .goToFolder, folderPath: "/tmp", note: "harmless\(breakText)echo PWNED")
+            let script = ShellGenerator.function(for: s)
+            for shell in shells {
+                XCTAssertFalse(try run(script, "true", shell: shell).contains("PWNED"),
+                               "a note with \(breakText.unicodeScalars.map { String($0.value, radix: 16) }) ran in \(shell)")
+            }
+        }
+    }
 }
 
 final class UpdateCheckerTests: XCTestCase {
@@ -306,4 +317,5 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertFalse(UpdateChecker.isNewer("0.1", than: "0.1.0"))
         XCTAssertFalse(UpdateChecker.isNewer("0.1.0", than: "0.2.0"))
     }
+
 }

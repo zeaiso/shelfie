@@ -98,7 +98,9 @@ enum ShellGenerator {
     static func function(for s: Shortcut) -> String {
         var lines: [String] = []
         if !s.note.isEmpty {
-            lines += s.note.split(separator: "\n", omittingEmptySubsequences: false).map { "# \($0)" }
+            // Every kind of line break (\r\n is one Character in Swift, so "\n" alone misses it),
+            // or the rest of the note would be live code in the shell file.
+            lines += s.note.components(separatedBy: .newlines).map { "# \($0)" }
         }
         lines.append("unalias \(s.name) 2>/dev/null")
         lines.append("\(s.name)() {")
@@ -157,7 +159,7 @@ enum ShellGenerator {
         var currentGroup = ""
         for s in usable {
             if s.group != currentGroup, !s.group.isEmpty {
-                parts.append("# \(s.group.replacingOccurrences(of: "\n", with: " "))\n# " + String(repeating: "=", count: 40))
+                parts.append("# \(s.group.components(separatedBy: .newlines).joined(separator: " "))\n# " + String(repeating: "=", count: 40))
             }
             currentGroup = s.group
             parts.append(make(s))
