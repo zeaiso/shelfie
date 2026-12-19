@@ -22,6 +22,17 @@ enum GroupColor: String, CaseIterable, Identifiable, Codable {
 
     var title: String { rawValue.capitalized }
 
+    /// A small dot in the color, for menus: they draw SwiftUI images in one color, but keep an NSImage's.
+    var dot: NSImage {
+        let image = NSImage(size: NSSize(width: 10, height: 10), flipped: false) { rect in
+            NSColor(color).setFill()
+            NSBezierPath(ovalIn: rect.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+
     /// A color for a group nobody picked one for yet. The same name always gets the same color,
     /// on every launch (Swift's own hash changes between launches).
     static func automatic(for group: String) -> GroupColor {
@@ -34,6 +45,7 @@ enum GroupColor: String, CaseIterable, Identifiable, Codable {
 /// The colors people picked, saved in the app's settings by group name.
 enum GroupColors {
     static let key = "groupColors"
+    static let groupsKey = "groups"
 
     static func load(_ defaults: UserDefaults = .standard) -> [String: GroupColor] {
         guard let data = defaults.data(forKey: key),

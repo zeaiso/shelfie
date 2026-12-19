@@ -36,4 +36,34 @@ final class GroupColorTests: XCTestCase {
         XCTAssertEqual(args(#"npm run "$@""#), ["words…"])
         XCTAssertEqual(ShortcutEditor.arguments(of: Shortcut(name: "p", kind: .goToFolder, folderPath: "~")), [])
     }
+
+    func testAGroupYouMakeStaysWhileEmpty() {
+        let store = ShortcutStore(inMemory: [Shortcut(name: "gs", kind: .command, command: "git status", group: "Git")])
+        XCTAssertEqual(store.createGroup(" Work ", color: .green), "Work")
+        XCTAssertEqual(store.groups, ["Work", "Git"])
+        XCTAssertEqual(store.color(ofGroup: "Work"), .green)
+        XCTAssertNil(store.createGroup("work", color: .red), "names are unique, ignoring case")
+        XCTAssertNotNil(store.groupNameProblem(""))
+    }
+
+    func testDeletingAGroupKeepsItsShortcuts() {
+        let store = ShortcutStore(inMemory: [Shortcut(name: "gs", kind: .command, command: "git status", group: "Git")])
+        store.createGroup("Git", color: .orange)
+        store.groupFilter = "Git"
+        store.deleteGroup("Git")
+        XCTAssertEqual(store.shortcuts.map(\.group), [""])
+        XCTAssertTrue(store.groups.isEmpty)
+        XCTAssertNil(store.groupFilter)
+        XCTAssertNil(store.groupColors["Git"])
+    }
+
+    func testRenamingASavedGroupKeepsItsPlace() {
+        let store = ShortcutStore(inMemory: [])
+        store.createGroup("A", color: .blue)
+        store.createGroup("B", color: .red)
+        store.renameGroup("A", to: "Work")
+        XCTAssertEqual(store.groups, ["Work", "B"])
+        XCTAssertEqual(store.color(ofGroup: "Work"), .blue)
+        XCTAssertNil(store.groupNameProblem("Work", renaming: "Work"), "keeping its own name is fine")
+    }
 }

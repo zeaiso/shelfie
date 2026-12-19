@@ -9,8 +9,7 @@ struct NewShortcutSheet: View {
     @State private var draft = Shortcut(name: "", kind: .command)
     /// The last name Shelfie suggested, so a name the user typed is never replaced.
     @State private var suggested = ""
-    @State private var newGroup = ""
-    @State private var askingForGroup = false
+    @State private var makingGroup = false
     @FocusState private var nameFocused: Bool
 
     var body: some View {
@@ -58,13 +57,19 @@ struct NewShortcutSheet: View {
 
             field("Preview") { preview }
 
+            // The sheet keeps one size for every kind, so switching doesn't make it jump.
+            Spacer(minLength: 0)
+            Divider()
             HStack {
                 Text("Group").foregroundStyle(.secondary)
                 Picker("Group", selection: Binding(
                     get: { draft.group },
-                    set: { if $0 == "\u{0}new" { newGroup = ""; askingForGroup = true } else { draft.group = $0 } })) {
+                    set: { if $0 == "\u{0}new" { makingGroup = true } else { draft.group = $0 } })) {
                     Text("No Group").tag("")
-                    ForEach(store.groups, id: \.self) { Text($0).tag($0) }
+                    ForEach(store.groups, id: \.self) { group in
+                        Label { Text(group) } icon: { Image(nsImage: store.color(ofGroup: group).dot) }
+                            .tag(group)
+                    }
                     if !draft.group.isEmpty && !store.groups.contains(draft.group) { Text(draft.group).tag(draft.group) }
                     Divider()
                     Text("New Group…").tag("\u{0}new")
@@ -81,15 +86,13 @@ struct NewShortcutSheet: View {
             }
         }
         .padding(20)
-        .frame(width: 520)
+        .frame(width: 540, height: 600, alignment: .top)
         .onAppear {
             draft = Shortcut(name: "", kind: store.creatingKind, group: store.groupFilter ?? "")
             nameFocused = true
         }
-        .alert("New Group", isPresented: $askingForGroup) {
-            TextField("Group name", text: $newGroup)
-            Button("Create") { if !newGroup.isEmpty { draft.group = newGroup } }
-            Button("Cancel", role: .cancel) {}
+        .sheet(isPresented: $makingGroup) {
+            GroupSheet { draft.group = $0 }.environment(store)
         }
     }
 
@@ -104,7 +107,11 @@ struct NewShortcutSheet: View {
     /// The name on its own: free, taken by a command on this Mac, or not allowed.
     @ViewBuilder private var nameCheck: some View {
         let name = draft.name
-        if !name.isEmpty {
+        if name.isEmpty {
+            // Takes the same space as a check, so the sheet doesn't move when you start typing.
+            Label("Short and easy to type. Letters, numbers, “-”, “_” or “.”.", systemImage: "info.circle")
+                .foregroundStyle(.secondary).font(.caption)
+        } else {
             // Check the name alone, so an empty folder or command doesn't show up here.
             let probe = Shortcut(name: name, kind: .command, command: "true")
             if case .error(let message) = ShellGenerator.validate(probe, among: store.shortcuts + [probe]) {
@@ -174,7 +181,7 @@ struct NewShortcutSheet: View {
                 .font(.system(.body, design: .monospaced))
                 .scrollContentBackground(.hidden)
                 .padding(6)
-                .frame(height: 80)
+                .frame(height: 72)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
             Text("Use $1 for the first word you type after the name, \"$@\" for all of them.")

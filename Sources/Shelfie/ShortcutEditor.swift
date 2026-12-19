@@ -6,8 +6,6 @@ struct ShortcutEditor: View {
     @Environment(\.undoManager) private var undoManager
     let id: Shortcut.ID
     @State private var confirmDelete = false
-    @State private var newGroup = ""
-    @State private var askingForGroup = false
 
     private var shortcut: Binding<Shortcut> {
         Binding(
@@ -91,11 +89,6 @@ struct ShortcutEditor: View {
         .confirmationDialog("Delete “\(s.name)”?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { store.delete(id, undoManager: undoManager) }
         }
-        .alert("New Group", isPresented: $askingForGroup) {
-            TextField("Group name", text: $newGroup)
-            Button("Create") { if !newGroup.isEmpty { store.setGroup(newGroup, for: id) } }
-            Button("Cancel", role: .cancel) {}
-        }
     }
 
     /// The tile, the name, how to type it, and the On switch.
@@ -133,10 +126,13 @@ struct ShortcutEditor: View {
         Picker("Group", selection: Binding(
             get: { s.group },
             set: { value in
-                if value == Self.newGroupTag { newGroup = ""; askingForGroup = true } else { store.setGroup(value, for: id) }
+                if value == Self.newGroupTag { store.groupSheet = GroupSheetRequest(moving: id) } else { store.setGroup(value, for: id) }
             })) {
             Text("No Group").tag("")
-            ForEach(store.groups, id: \.self) { Text($0).tag($0) }
+            ForEach(store.groups, id: \.self) { group in
+                Label { Text(group) } icon: { Image(nsImage: store.color(ofGroup: group).dot) }
+                    .tag(group)
+            }
             Divider()
             Text("New Group…").tag(Self.newGroupTag)
         }

@@ -81,6 +81,18 @@ struct ContentView: View {
             // The picked group is gone (its last shortcut moved or was deleted): show everything again.
             if let group = store.groupFilter, !groups.contains(group) { store.groupFilter = nil }
         }
+        .sheet(item: $store.groupSheet) { request in
+            GroupSheet(editing: request.editing) { name in
+                if let id = request.moving { store.setGroup(name, for: id) }
+            }
+            .environment(store)
+        }
+        .confirmationDialog("Delete the group “\(store.deletingGroup ?? "")”?",
+                            isPresented: Binding(get: { store.deletingGroup != nil }, set: { if !$0 { store.deletingGroup = nil } })) {
+            Button("Delete Group", role: .destructive) { if let g = store.deletingGroup { store.deleteGroup(g) } }
+        } message: {
+            Text("Its shortcuts stay, without a group.")
+        }
         .sheet(isPresented: $showScript) { ScriptPreview() }
         .sheet(isPresented: $store.isCreating) { NewShortcutSheet().environment(store) }
     }
@@ -108,24 +120,27 @@ struct ContentView: View {
                     .badge(badge(for: section))
                     .tag(SidebarItem.section(section))
             }
-            if !store.groups.isEmpty {
-                Section("Groups") {
-                    ForEach(store.groups, id: \.self) { group in
-                        Label {
-                            Text(group)
-                        } icon: {
-                            Image(systemName: "folder.fill").foregroundStyle(store.color(ofGroup: group).color)
-                        }
-                        .badge(store.shortcuts.filter { $0.group == group }.count)
-                        .tag(SidebarItem.group(group))
-                        .contextMenu {
-                            Picker("Color", selection: Binding(get: { store.color(ofGroup: group) },
-                                                               set: { store.setColor($0, ofGroup: group) })) {
-                                ForEach(GroupColor.allCases) { Text($0.title).tag($0) }
-                            }
-                        }
+            Section {
+                ForEach(store.groups, id: \.self) { group in
+                    Label {
+                        Text(group)
+                    } icon: {
+                        Image(systemName: "folder.fill").foregroundStyle(store.color(ofGroup: group).color)
                     }
+                    .badge(store.shortcuts.filter { $0.group == group }.count)
+                    .tag(SidebarItem.group(group))
+                    .contextMenu { GroupMenu(group: group) }
                 }
+                .onMove { store.moveGroups(from: $0, to: $1) }
+                Button {
+                    store.groupSheet = GroupSheetRequest()
+                } label: {
+                    Label("New Group", systemImage: "plus")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+            } header: {
+                Text("Groups")
             }
         }
         .safeAreaInset(edge: .bottom) { StatusPanel() }
@@ -206,9 +221,6 @@ struct MyShortcutsList: View {
     @Environment(\.undoManager) private var undoManager
     let search: String
 
-    @State private var renamingGroup: String?
-    @State private var newGroupFor: Shortcut.ID?
-    @State private var nameField = ""
 
     private var filtered: [Shortcut] {
         let shown = store.shortcuts.filter { store.groupFilter == nil || $0.group == store.groupFilter }
@@ -248,17 +260,17 @@ struct MyShortcutsList: View {
                     .help("New Shortcut (⌘N)")
             }
         }
-        .alert("Rename Group", isPresented: Binding(get: { renamingGroup != nil }, set: { if !$0 { renamingGroup = nil } })) {
-            TextField("Group name", text: $nameField)
-            Button("Rename") { if let old = renamingGroup { store.renameGroup(old, to: nameField) } }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("New Group", isPresented: Binding(get: { newGroupFor != nil }, set: { if !$0 { newGroupFor = nil } })) {
-            TextField("Group name", text: $nameField)
-            Button("Create") { if let id = newGroupFor, !nameField.isEmpty { store.setGroup(nameField, for: id) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Groups keep your shortcuts tidy here and in the menu bar.")
+        .overlay {
+            // A group you made that has nothing in it yet.
+            if let group = store.groupFilter, list.isEmpty, search.isEmpty {
+                ContentUnavailableView {
+                    Label("Nothing in \(group) yet", systemImage: "folder")
+                } description: {
+                    Text("Make a shortcut here, or right-click one and choose Move to Group.")
+                } actions: {
+                    Button("New Shortcut in \(group)") { store.startCreating() }
+                }
+            }
         }
     }
 
@@ -286,14 +298,7 @@ struct MyShortcutsList: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            if !group.isEmpty {
-                Picker("Color", selection: Binding(get: { store.color(ofGroup: group) },
-                                                   set: { store.setColor($0, ofGroup: group) })) {
-                    ForEach(GroupColor.allCases) { Text($0.title).tag($0) }
-                }
-                Button("Rename Group…") { nameField = group; renamingGroup = group }
-                Button("Remove Group") { store.ungroup(group) }
-            }
+            if !group.isEmpty { GroupMenu(group: group) }
         }
     }
 
@@ -302,10 +307,14 @@ struct MyShortcutsList: View {
         Divider()
         Menu("Move to Group") {
             ForEach(store.groups.filter { $0 != shortcut.group }, id: \.self) { group in
-                Button(group) { store.setGroup(group, for: shortcut.id) }
+                Button {
+                    store.setGroup(group, for: shortcut.id)
+                } label: {
+                    Label { Text(group) } icon: { Image(nsImage: store.color(ofGroup: group).dot) }
+                }
             }
             if !store.groups.filter({ $0 != shortcut.group }).isEmpty { Divider() }
-            Button("New Group…") { nameField = ""; newGroupFor = shortcut.id }
+            Button("New Group…") { store.groupSheet = GroupSheetRequest(moving: shortcut.id) }
             if !shortcut.group.isEmpty {
                 Button("Remove from Group") { store.setGroup("", for: shortcut.id) }
             }
@@ -316,6 +325,27 @@ struct MyShortcutsList: View {
         }
         Divider()
         Button("Delete", role: .destructive) { store.delete(shortcut.id, undoManager: undoManager) }
+    }
+}
+
+/// What a group's right-click menu offers, in the sidebar and in the list.
+struct GroupMenu: View {
+    @Environment(ShortcutStore.self) private var store
+    let group: String
+
+    var body: some View {
+        Button("Edit Group…") { store.groupSheet = GroupSheetRequest(editing: group) }
+        Menu("Color") {
+            ForEach(GroupColor.allCases) { color in
+                Button {
+                    store.setColor(color, ofGroup: group)
+                } label: {
+                    Label { Text(color.title) } icon: { Image(nsImage: color.dot) }
+                }
+            }
+        }
+        Divider()
+        Button("Delete Group…") { store.deletingGroup = group }
     }
 }
 

@@ -18,6 +18,10 @@ final class ShortcutStore {
     var isCreating = false
     /// The kind the New Shortcut sheet starts with.
     var creatingKind: ShortcutKind = .command
+    /// Asks for a group sheet: a new group (moving a shortcut into it, if one is given) or editing one.
+    var groupSheet: GroupSheetRequest?
+    /// Asks to confirm deleting a group.
+    var deletingGroup: String?
     var lastError: String?
     /// Set when the saved file couldn't be fully read. Stays until the next launch, unlike `lastError`.
     var loadError: String?
@@ -32,6 +36,10 @@ final class ShortcutStore {
     /// Colors people picked for their groups. Groups without one get `GroupColor.automatic`.
     var groupColors: [String: GroupColor] = [:] {
         didSet { if persists { GroupColors.save(groupColors) } }
+    }
+    /// Groups people made themselves, in their order. They stay even while no shortcut is in them.
+    var savedGroups: [String] = [] {
+        didSet { if persists { UserDefaults.standard.set(savedGroups, forKey: GroupColors.groupsKey) } }
     }
 
     static let dataURL = FileManager.default
@@ -54,6 +62,7 @@ final class ShortcutStore {
     init() {
         let migrated = Migration.run()
         groupColors = GroupColors.load()
+        savedGroups = UserDefaults.standard.stringArray(forKey: GroupColors.groupsKey) ?? []
         load()
         refreshConnections()
         rescan()
@@ -154,9 +163,38 @@ final class ShortcutStore {
     // MARK: - Groups
 
     /// Group names in the order they first appear, without the empty "no group".
+    /// The groups people made, then any other group a shortcut is in (from an import or an idea).
     var groups: [String] {
         var seen = Set<String>()
-        return shortcuts.map(\.group).filter { !$0.isEmpty && seen.insert($0).inserted }
+        return (savedGroups + shortcuts.map(\.group)).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// Why a name can't be a new group, or nil when it can.
+    func groupNameProblem(_ name: String, renaming old: String? = nil) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return "Give the group a name." }
+        if name != old, groups.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+            return "There's already a group called “\(name)”."
+        }
+        return nil
+    }
+
+    /// Makes a group, even before any shortcut is in it.
+    @discardableResult
+    func createGroup(_ name: String, color: GroupColor) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard groupNameProblem(name) == nil else { return nil }
+        savedGroups.append(name)
+        groupColors[name] = color
+        return name
+    }
+
+    /// Removes the group. Its shortcuts stay, without a group.
+    func deleteGroup(_ group: String) {
+        savedGroups.removeAll { $0 == group }
+        groupColors[group] = nil
+        if groupFilter == group { groupFilter = nil }
+        renameGroup(group, to: "")
     }
 
     func color(ofGroup group: String) -> GroupColor {
@@ -174,6 +212,13 @@ final class ShortcutStore {
         update(s)
     }
 
+    /// Changes the groups' order, from the sidebar.
+    func moveGroups(from source: IndexSet, to destination: Int) {
+        var all = groups
+        all.move(fromOffsets: source, toOffset: destination)
+        savedGroups = all
+    }
+
     func renameGroup(_ old: String, to new: String) {
         let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !old.isEmpty, old != name else { return }
@@ -182,6 +227,9 @@ final class ShortcutStore {
             groupColors[name] = color
         }
         if groupFilter == old { groupFilter = name.isEmpty ? nil : name }
+        if let i = savedGroups.firstIndex(of: old) {
+            if name.isEmpty || savedGroups.contains(name) { savedGroups.remove(at: i) } else { savedGroups[i] = name }
+        }
         shortcuts = shortcuts.map { s in
             var s = s
             if s.group == old { s.group = name }
