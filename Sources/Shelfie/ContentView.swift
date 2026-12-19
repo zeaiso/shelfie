@@ -239,6 +239,12 @@ struct MyShortcutsList: View {
         }
     }
 
+    private func keepSelectionVisible() {
+        let ids = filtered.map(\.id)
+        if let id = store.selection, ids.contains(id) { return }
+        store.selection = ids.first
+    }
+
     var body: some View {
         @Bindable var store = store
         let list = filtered
@@ -259,6 +265,9 @@ struct MyShortcutsList: View {
             }
         }
         .onDeleteCommand { if let id = store.selection { store.delete(id, undoManager: undoManager) } }
+        // Keep the editor on something you can see: picking a group or searching selects its first shortcut.
+        .onChange(of: store.groupFilter, initial: true) { keepSelectionVisible() }
+        .onChange(of: search) { keepSelectionVisible() }
         .toolbar {
             ToolbarItem {
                 Button { store.startCreating() } label: { Label("New Shortcut", systemImage: "plus") }
