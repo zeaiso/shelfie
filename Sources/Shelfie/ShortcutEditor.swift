@@ -15,18 +15,8 @@ struct ShortcutEditor: View {
     }
 
     var body: some View {
+        // The run button is in the window's toolbar (RunButton), so it stays while a search changes the selection.
         form
-        .toolbar {
-            ToolbarItem {
-                let s = shortcut.wrappedValue
-                Button { Runner.run(s, store: store) } label: {
-                    Label(runTitle(s), systemImage: "play.fill")
-                        .labelStyle(.titleAndIcon)
-                }
-                .help(runHelp(s))
-                .disabled(ShellGenerator.validate(s, among: store.shortcuts).isError)
-            }
-        }
         .confirmationDialog("Delete “\(shortcut.wrappedValue.name)”?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { store.delete(id, undoManager: undoManager) }
         }
@@ -292,7 +282,7 @@ struct ShortcutEditor: View {
     // MARK: - Helpers
 
     /// What the button does for this kind: "Try in Terminal", "Open PhpStorm", "Open Folder".
-    private func runTitle(_ s: Shortcut) -> String {
+    static func runTitle(_ s: Shortcut) -> String {
         switch s.kind {
         case .openApp: s.appName.isEmpty ? "Open App" : "Open \(s.appName)"
         case .goToFolder: "Open Folder"
@@ -300,7 +290,7 @@ struct ShortcutEditor: View {
         }
     }
 
-    private func runHelp(_ s: Shortcut) -> String {
+    static func runHelp(_ s: Shortcut) -> String {
         switch s.kind {
         case .openApp: "Open \(s.appName.isEmpty ? "the app" : s.appName)"
         case .goToFolder: switch s.folderAction {

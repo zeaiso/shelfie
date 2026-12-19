@@ -33,6 +33,109 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+/// Runs the selected shortcut. Always there, greyed out without a selection.
+struct RunButton: View {
+    @Environment(ShortcutStore.self) private var store
+
+    var body: some View {
+        let s = store.selection.flatMap { store.binding(for: $0) }
+        Button { if let s { Runner.run(s, store: store) } } label: {
+            Label(s.map(ShortcutEditor.runTitle) ?? "Try in \(TerminalApp.current.title)", systemImage: "play.fill")
+                .labelStyle(.titleAndIcon)
+        }
+        .help(s.map(ShortcutEditor.runHelp) ?? "Select a shortcut to run it")
+        .disabled(s == nil || ShellGenerator.validate(s!, among: store.shortcuts).isError)
+    }
+}
+
+/// The toolbar's search field: the macOS search field at a fixed width, without the thick focus ring.
+/// ⌘F jumps into it, Escape clears it.
+struct ToolbarSearchField: NSViewRepresentable {
+    @Binding var text: String
+    let prompt: String
+
+    func makeNSView(context: Context) -> NSSearchField {
+        let field = FindableSearchField()
+        field.delegate = context.coordinator
+        field.sendsSearchStringImmediately = true
+        field.focusRingType = .none
+        field.translatesAutoresizingMaskIntoConstraints = false
+        field.widthAnchor.constraint(equalToConstant: 220).isActive = true
+        return field
+    }
+
+    func updateNSView(_ field: NSSearchField, context: Context) {
+        context.coordinator.text = $text
+        if field.stringValue != text { field.stringValue = text }
+        if field.placeholderString != prompt { field.placeholderString = prompt }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, NSSearchFieldDelegate {
+        var text: Binding<String>
+        init(text: Binding<String>) { self.text = text }
+
+        func controlTextDidChange(_ note: Notification) {
+            guard let field = note.object as? NSSearchField else { return }
+            text.wrappedValue = field.stringValue
+            // SwiftUI swaps the toolbar's field for a new one when a search selects another shortcut, and the
+            // keyboard went nowhere. If that happened, hand the keyboard to the new field to keep typing.
+            guard let window = field.window else { return }
+            for delay in [0.05, 0.3] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                    guard field.window == nil, let root = window.contentView?.superview,
+                          let next = Self.searchField(in: root), next.currentEditor() == nil else { return }
+                    guard window.makeFirstResponder(next) else { return }
+                    next.currentEditor()?.selectedRange = NSRange(location: (next.stringValue as NSString).length, length: 0)
+                }
+            }
+        }
+
+        private static func searchField(in view: NSView) -> NSSearchField? {
+            if let field = view as? FindableSearchField { return field }
+            for sub in view.subviews { if let field = searchField(in: sub) { return field } }
+            return nil
+        }
+    }
+}
+
+/// A search field that takes ⌘F for its window, like Finder's and Mail's.
+private final class FindableSearchField: NSSearchField {
+    private var monitor: Any?
+    private lazy var height: NSLayoutConstraint = {
+        let c = heightAnchor.constraint(equalToConstant: intrinsicContentSize.height)
+        c.isActive = true
+        return c
+    }()
+
+    // The toolbar lays the field out lower than its own height at first and lets it grow on the first
+    // key press, so the text jumped. Hold it at its real height from the start.
+    override func layout() {
+        let wanted = intrinsicContentSize.height
+        if wanted > 0, height.constant != wanted { height.constant = wanted }
+        super.layout()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, let window = self.window, event.window === window,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers == "f" else { return event }
+            window.makeFirstResponder(self)
+            return nil
+        }
+    }
+
+    deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+    }
+}
+
 /// What the sidebar can select: a section, or one group of My Shortcuts.
 enum SidebarItem: Hashable {
     case section(AppSection)
@@ -169,8 +272,8 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
         } detail: {
             detail
+                .toolbar { searchToolbar }
         }
-        .searchable(text: $search, placement: .toolbar, prompt: "Search \(store.section.title)")
         .onChange(of: store.section) { search = "" }
     }
 
@@ -198,6 +301,26 @@ struct ContentView: View {
             } else {
                 ContentUnavailableView("Your Existing Shortcuts", systemImage: "magnifyingglass",
                                        description: Text("Aliases and functions found in your shell files. Import them to manage them here."))
+            }
+        }
+    }
+
+    /// The run button, a space, and search at the right edge, like the system search used to sit. The system
+    /// search field (.searchable) folded into a button whenever the toolbar was short of space for a moment,
+    /// and the run button used to leave with the selection, so the search field moved.
+    @ToolbarContentBuilder private var searchToolbar: some ToolbarContent {
+        if #available(macOS 26, *) {
+            if store.section == .mine {
+                ToolbarItem { RunButton() }
+            }
+            ToolbarSpacer(.flexible)
+            ToolbarItem { ToolbarSearchField(text: $search, prompt: "Search \(store.section.title)") }
+                .sharedBackgroundVisibility(.hidden) // it has a frame of its own
+        } else {
+            ToolbarItemGroup {
+                if store.section == .mine { RunButton() }
+                Spacer()
+                ToolbarSearchField(text: $search, prompt: "Search \(store.section.title)")
             }
         }
     }
