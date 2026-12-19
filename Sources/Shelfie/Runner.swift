@@ -64,8 +64,7 @@ enum Runner {
             guard FileManager.default.fileExists(atPath: shortcut.appPath) else {
                 return fail("The app for “\(shortcut.name)” can't be found.", store)
             }
-            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: shortcut.appPath),
-                                               configuration: NSWorkspace.OpenConfiguration())
+            open(shortcut, with: [], store: store)
 
         case .goToFolder:
             let path = (shortcut.folderPath as NSString).expandingTildeInPath
@@ -93,6 +92,19 @@ enum Runner {
                 && !ShellGenerator.validate(shortcut, among: store.shortcuts).isError
             let text = usable ? shortcut.name : shortcut.command
             runInTerminal(text, store: store)
+        }
+    }
+
+    /// Opens an app shortcut's app, with folders or files if there are any (like `phpstorm ~/Projects/site`).
+    static func open(_ shortcut: Shortcut, with items: [URL], store: ShortcutStore) {
+        let app = URL(fileURLWithPath: shortcut.appPath)
+        guard FileManager.default.fileExists(atPath: shortcut.appPath) else {
+            return fail("The app for “\(shortcut.name)” can't be found.", store)
+        }
+        if items.isEmpty {
+            NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+        } else {
+            NSWorkspace.shared.open(items, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
         }
     }
 

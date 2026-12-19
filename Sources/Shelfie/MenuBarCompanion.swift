@@ -10,6 +10,9 @@ struct MenuBarCompanion: View {
     @AppStorage(Prefs.menuClickRuns) private var clickRuns = true
     @State private var search = ""
     @State private var selected: Shortcut.ID?
+    /// An app shortcut whose "open with" list is showing (→ on an app row).
+    @State private var openingWith: Shortcut?
+    @State private var pick = 0
     @FocusState private var searchFocused: Bool
 
     /// Groups in the list's order, "no group" first, each with its matching shortcuts.
@@ -36,9 +39,37 @@ struct MenuBarCompanion: View {
                     .textFieldStyle(.plain)
                     .font(.title3)
                     .focused($searchFocused)
-                    .onKeyPress(.downArrow) { move(1, in: flat); return .handled }
-                    .onKeyPress(.upArrow) { move(-1, in: flat); return .handled }
-                    .onSubmit { if let s = flat.first(where: { $0.id == selected }) { activate(s) } }
+                    .onKeyPress(.downArrow) {
+                        if openingWith != nil { pick = min(pick + 1, targets.count - 1) } else { move(1, in: flat) }
+                        return .handled
+                    }
+                    .onKeyPress(.upArrow) {
+                        if openingWith != nil { pick = max(pick - 1, 0) } else { move(-1, in: flat) }
+                        return .handled
+                    }
+                    .onKeyPress(.rightArrow) {
+                        guard openingWith == nil, let s = flat.first(where: { $0.id == selected }), s.kind == .openApp,
+                              clickRuns else { return .ignored }
+                        startOpening(s)
+                        return .handled
+                    }
+                    .onKeyPress(.leftArrow) {
+                        guard openingWith != nil else { return .ignored }
+                        openingWith = nil
+                        return .handled
+                    }
+                    .onKeyPress(.escape) {
+                        guard openingWith != nil else { return .ignored }
+                        openingWith = nil
+                        return .handled
+                    }
+                    .onSubmit {
+                        if let app = openingWith {
+                            if targets.indices.contains(pick) { choose(targets[pick], for: app) }
+                        } else if let s = flat.first(where: { $0.id == selected }) {
+                            activate(s)
+                        }
+                    }
                 if QuickLaunchHotKey.isWanted {
                     Text(QuickLaunchHotKey.label)
                         .font(.caption2.weight(.medium))
@@ -51,6 +82,9 @@ struct MenuBarCompanion: View {
             .padding(12)
             Divider()
 
+            if let app = openingWith {
+                openWithList(app)
+            } else {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
@@ -74,6 +108,7 @@ struct MenuBarCompanion: View {
                 }
             }
             .frame(height: min(CGFloat(flat.count) * 40 + CGFloat(sections.count) * 24 + 20, 380))
+            }
 
             Divider()
             VStack(spacing: 0) {
@@ -105,7 +140,7 @@ struct MenuBarCompanion: View {
                 searchFocused = true
             }
         }
-        .onChange(of: search) { selected = self.sections.flatMap(\.items).first?.id }
+        .onChange(of: search) { openingWith = nil; selected = self.sections.flatMap(\.items).first?.id }
     }
 
     private func header(_ group: String) -> some View {
@@ -113,7 +148,7 @@ struct MenuBarCompanion: View {
             if !group.isEmpty {
                 Circle().fill(store.color(ofGroup: group).color).frame(width: 7, height: 7)
             }
-            Text(group.isEmpty ? "No Group" : group.uppercased())
+            Text(group.isEmpty ? "NO GROUP" : group.uppercased())
         }
         .font(.caption2.weight(.semibold))
         .foregroundStyle(.secondary)
@@ -140,8 +175,15 @@ struct MenuBarCompanion: View {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             } else if isSelected {
                 HStack(spacing: 4) {
-                    keyHint(clickRuns ? "⏎ Run" : "⏎ Copy")
-                    if clickRuns { keyHint("⌘C Copy") }
+                    if clickRuns && s.kind == .openApp {
+                        keyHint("⏎ Open")
+                        Button { startOpening(s) } label: { keyHint("→ With…") }
+                            .buttonStyle(.plain)
+                            .help("Open a folder or file in \(s.appName)")
+                    } else {
+                        keyHint(clickRuns ? "⏎ Run" : "⏎ Copy")
+                        if clickRuns { keyHint("⌘C Copy") }
+                    }
                 }
             }
         }
@@ -152,6 +194,14 @@ struct MenuBarCompanion: View {
         .contentShape(Rectangle())
         .onHover { if $0 { selected = s.id } }
         .onTapGesture { activate(s) }
+        // Drop a folder or file on an app shortcut to open it there.
+        .dropDestination(for: URL.self) { urls, _ in
+            guard s.kind == .openApp, !urls.isEmpty else { return false }
+            dismiss()
+            Runner.open(s, with: urls, store: store)
+            RunNotice.post("“\(urls[0].lastPathComponent)” opened in \(s.appName)")
+            return true
+        }
         .help(s.note.isEmpty ? s.subtitle : s.note)
     }
 
@@ -190,6 +240,95 @@ struct MenuBarCompanion: View {
             case .both: return "\(terminal) and Finder"
             }
         case .command: return "New \(terminal) window"
+        }
+    }
+
+    // MARK: Open with
+
+    /// Where an app shortcut can open: your folder shortcuts, then any folder or file you pick.
+    enum Target: Hashable {
+        case folder(Shortcut)
+        case choose
+    }
+
+    private var targets: [Target] {
+        store.shortcuts.filter { $0.kind == .goToFolder && $0.isEnabled && !$0.folderPath.isEmpty }.map(Target.folder)
+            + [.choose]
+    }
+
+    private func startOpening(_ s: Shortcut) {
+        pick = 0
+        openingWith = s
+    }
+
+    private func openWithList(_ app: Shortcut) -> some View {
+        let targets = targets
+        return VStack(alignment: .leading, spacing: 2) {
+            Button { openingWith = nil } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.left")
+                    Text("Open in \(app.appName.isEmpty ? app.name : app.appName)")
+                    Spacer()
+                    Text("← back").foregroundStyle(.tertiary)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 4)
+            ForEach(Array(targets.enumerated()), id: \.offset) { i, target in
+                let isPicked = i == pick
+                HStack(spacing: 10) {
+                    switch target {
+                    case .folder(let f):
+                        ShortcutIcon(shortcut: f, size: 22)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(f.name).font(.system(.body, design: .monospaced).weight(.medium))
+                            Text(f.folderPath).font(.caption).lineLimit(1).truncationMode(.middle)
+                                .foregroundStyle(isPicked ? .white.opacity(0.8) : .secondary)
+                        }
+                    case .choose:
+                        Image(systemName: "ellipsis.circle").font(.title3).frame(width: 22)
+                        Text("Choose a Folder or File…")
+                    }
+                    Spacer()
+                    if isPicked { keyHint("⏎ Open") }
+                }
+                .foregroundStyle(isPicked ? .white : .primary)
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(isPicked ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+                .onHover { if $0 { pick = i } }
+                .onTapGesture { choose(target, for: app) }
+            }
+            Text("Or drop a folder or file on “\(app.name)” in the list.")
+                .font(.caption).foregroundStyle(.tertiary)
+                .padding(.horizontal, 8).padding(.vertical, 6)
+        }
+        .padding(6)
+    }
+
+    private func choose(_ target: Target, for app: Shortcut) {
+        switch target {
+        case .folder(let f):
+            let url = URL(fileURLWithPath: (f.folderPath as NSString).expandingTildeInPath)
+            openingWith = nil
+            dismiss()
+            Runner.open(app, with: [url], store: store)
+            RunNotice.post("“\(f.name)” opened in \(app.appName)")
+        case .choose:
+            openingWith = nil
+            dismiss()
+            NSApp.activate(ignoringOtherApps: true)
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = true
+            panel.prompt = "Open in \(app.appName)"
+            panel.message = "Pick folders or files to open in \(app.appName)."
+            guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
+            Runner.open(app, with: panel.urls, store: store)
         }
     }
 
