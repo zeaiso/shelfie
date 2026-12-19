@@ -41,18 +41,54 @@ struct ContentView: View {
     @State private var basicSelection: Catalog.Basic.ID?
     @State private var foundSelection: FoundShortcut.ID?
 
+    /// My Shortcuts is empty: one welcome screen instead of an empty list next to an empty editor.
+    private var isFirstRun: Bool { store.section == .mine && store.shortcuts.isEmpty }
+
     var body: some View {
         @Bindable var store = store
-        NavigationSplitView {
-            List(selection: Binding(get: { store.section }, set: { if let s = $0 { store.section = s } })) {
-                ForEach(AppSection.allCases) { section in
-                    Label(section.title, systemImage: section.symbol)
-                        .badge(badge(for: section))
-                        .tag(section)
+        Group {
+            if isFirstRun {
+                NavigationSplitView {
+                    sidebar
+                } detail: {
+                    FirstRunView()
+                        .navigationTitle(store.section.title)
+                        .toolbar {
+                            ToolbarItem {
+                                Button { store.startCreating() } label: { Label("New Shortcut", systemImage: "plus") }
+                                    .help("New Shortcut (⌘N)")
+                            }
+                        }
                 }
+            } else {
+                threeColumns
             }
-            .safeAreaInset(edge: .bottom) { StatusPanel() }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { showScript = true } label: { Label("View Script", systemImage: "doc.text.magnifyingglass") }
+                    .help("Show the generated shell script")
+            }
+        }
+        .sheet(isPresented: $showScript) { ScriptPreview() }
+        .sheet(isPresented: $store.isCreating) { NewShortcutSheet().environment(store) }
+    }
+
+    private var sidebar: some View {
+        List(selection: Binding(get: { store.section }, set: { if let s = $0 { store.section = s } })) {
+            ForEach(AppSection.allCases) { section in
+                Label(section.title, systemImage: section.symbol)
+                    .badge(badge(for: section))
+                    .tag(section)
+            }
+        }
+        .safeAreaInset(edge: .bottom) { StatusPanel() }
+        .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
+    }
+
+    private var threeColumns: some View {
+        NavigationSplitView {
+            sidebar
         } content: {
             Group {
                 switch store.section {
@@ -70,14 +106,6 @@ struct ContentView: View {
         }
         .searchable(text: $search, placement: .toolbar, prompt: "Search \(store.section.title)")
         .onChange(of: store.section) { search = "" }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button { showScript = true } label: { Label("View Script", systemImage: "doc.text.magnifyingglass") }
-                    .help("Show the generated shell script")
-            }
-        }
-        .sheet(isPresented: $showScript) { ScriptPreview() }
-        .sheet(isPresented: $store.isCreating) { NewShortcutSheet().environment(store) }
     }
 
     @ViewBuilder private var detail: some View {
@@ -165,17 +193,6 @@ struct MyShortcutsList: View {
             }
         }
         .onDeleteCommand { if let id = store.selection { store.delete(id, undoManager: undoManager) } }
-        .overlay {
-            if store.shortcuts.isEmpty {
-                ContentUnavailableView {
-                    Label("No Shortcuts Yet", systemImage: "command")
-                } description: {
-                    Text("Press ⌘N to make one, or add some from Ideas.")
-                } actions: {
-                    Button("Browse Ideas") { store.section = .ideas }
-                }
-            }
-        }
         .toolbar {
             ToolbarItem {
                 Button { store.startCreating() } label: { Label("New Shortcut", systemImage: "plus") }

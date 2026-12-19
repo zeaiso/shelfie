@@ -5,11 +5,9 @@ struct NewShortcutSheet: View {
     @Environment(ShortcutStore.self) private var store
     @Environment(\.dismiss) private var dismiss
 
-    private let options: [(ShortcutKind, Color, String, String)] = [
-        (.openApp, .blue, "Opens the folder you're in, or a file, in an app you pick.", "here"),
-        (.goToFolder, .orange, "Jumps to a folder you use a lot, in the terminal or in Finder.", "projects"),
-        (.command, .gray, "Runs one or more commands you'd normally type yourself.", "update"),
-    ]
+    private let options: [(ShortcutKind, Color, String, String)] = ShortcutKind.allCases.map {
+        ($0, $0.color, $0.explanation, $0.example)
+    }
 
     var body: some View {
         VStack(spacing: 18) {
