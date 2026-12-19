@@ -105,13 +105,13 @@ private struct KindCard: View {
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.green)
                     .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 5))
+                    .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: Corner.small))
             }
             .padding(16)
             .frame(maxWidth: .infinity, minHeight: 170, alignment: .topLeading)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(hovering ? kind.color.opacity(0.6) : Color(nsColor: .separatorColor)))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: Corner.radius))
+            .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(hovering ? kind.color.opacity(0.6) : Color(nsColor: .separatorColor)))
+            .contentShape(RoundedRectangle(cornerRadius: Corner.radius))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -131,9 +131,9 @@ private struct IdeaChip: View {
                 Image(systemName: "plus").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
             }
             .padding(.leading, 4).padding(.trailing, 10).padding(.vertical, 4)
-            .background(.background.secondary, in: Capsule())
-            .overlay(Capsule().stroke(Color(nsColor: .separatorColor)))
-            .contentShape(Capsule())
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: Corner.radius))
+            .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(Color(nsColor: .separatorColor)))
+            .contentShape(RoundedRectangle(cornerRadius: Corner.radius))
         }
         .buttonStyle(.plain)
         .help("Add “\(idea.shortcut.name)”: \(idea.summary)")
@@ -162,6 +162,6 @@ private struct ConnectionNote: View {
         .font(.callout)
         .foregroundStyle(.secondary)
         .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: Corner.radius))
     }
 }

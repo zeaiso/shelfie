@@ -241,7 +241,7 @@ private struct ShellRow: View {
                         Text("your default")
                             .font(.caption2)
                             .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(.quaternary, in: Capsule())
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: Corner.small))
                     }
                 }
                 Text(shell.isAvailable ? shell.displayConfigPath : "Not installed on this Mac")

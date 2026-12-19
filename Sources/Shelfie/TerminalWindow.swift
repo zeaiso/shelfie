@@ -135,7 +135,7 @@ struct TreeSidebar: View {
                     .textFieldStyle(.plain)
             }
             .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 5))
+            .background(.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: Corner.radius))
             .padding(.horizontal, 10).padding(.vertical, 8)
 
             List(selection: selection) {
@@ -175,7 +175,7 @@ struct TreeSidebar: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
+                .background(.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: Corner.radius))
                 HStack(spacing: 6) {
                     Circle().fill(store.connectedShells.isEmpty ? Color.orange : .green).frame(width: 6, height: 6)
                     Text(store.connectedShells.isEmpty

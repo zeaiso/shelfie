@@ -145,14 +145,14 @@ private struct IdeaCard: View {
                 .foregroundStyle(.green)
                 .lineLimit(1)
                 .padding(.horizontal, 7).padding(.vertical, 3)
-                .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 5))
+                .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: Corner.small))
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: Corner.radius))
+        .overlay(RoundedRectangle(cornerRadius: Corner.radius)
             .stroke(hovering ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor)))
-        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .contentShape(RoundedRectangle(cornerRadius: Corner.radius))
         .onHover { hovering = $0 }
         .onTapGesture(perform: openPage)
         .help("Click to see what it does")
@@ -318,12 +318,9 @@ struct BasicsList: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Show", selection: $tab) {
-                ForEach(BasicsTab.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
+            BoxPicker(selection: $tab, options: BasicsTab.allCases.map { .init(value: $0, title: $0.rawValue) },
+                      fill: true, height: 24)
+            .font(.callout)
             .padding(.horizontal, 10).padding(.vertical, 8)
             .disabled(!search.isEmpty)
             .help(search.isEmpty ? "" : "Searching shows every kind")
@@ -424,8 +421,8 @@ struct BasicDetail: View {
                                 }
                             }
                         }
-                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor)))
+                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: Corner.radius))
+                        .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(Color(nsColor: .separatorColor)))
                     }
                 }
 
@@ -468,14 +465,14 @@ struct BasicDetail: View {
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(.red, in: RoundedRectangle(cornerRadius: 4))
+                        .background(.red, in: RoundedRectangle(cornerRadius: Corner.small))
                 }
                 Spacer()
                 Text(item.platform)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
+                    .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: Corner.small))
             }
             Text(item.summary)
                 .foregroundStyle(.secondary)
@@ -547,8 +544,8 @@ private struct CautionBox: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(color.opacity(0.6)))
+        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: Corner.radius))
+        .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(color.opacity(0.6)))
     }
 }
 

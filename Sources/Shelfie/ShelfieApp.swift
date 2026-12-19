@@ -17,6 +17,7 @@ struct ShelfieApp: App {
         Window("Shelfie", id: "main") {
             ContentView()
                 .environment(store)
+                .buttonBorderShape(.roundedRectangle(radius: Corner.radius))
                 .frame(minWidth: 1000, minHeight: 620)
                 .onAppear {
                     NSApp.activate(ignoringOtherApps: true)
@@ -57,11 +58,13 @@ struct ShelfieApp: App {
         Settings {
             SettingsView()
                 .environment(store)
+                .buttonBorderShape(.roundedRectangle(radius: Corner.radius))
         }
 
         MenuBarExtra("Shelfie", systemImage: "terminal", isInserted: $showInMenuBar) {
             MenuBarCompanion()
                 .environment(store)
+                .buttonBorderShape(.roundedRectangle(radius: Corner.radius))
         }
         .menuBarExtraStyle(.window)
         // Also when the icon is ⌘-dragged out of the menu bar, not only from Settings.

@@ -4,12 +4,16 @@ import AppKit
 /// A toolbar item in a box of its own: rounded corners (8) instead of the system's shared capsule.
 struct BoxedItem<Content: View>: ToolbarContent {
     var placement: ToolbarItemPlacement = .automatic
+    /// Off for content that draws its own box, like a BoxPicker.
+    var box = true
     @ViewBuilder var content: () -> Content
 
     var body: some ToolbarContent {
         if #available(macOS 26, *) {
-            ToolbarItem(placement: placement) { content().toolbarBox() }
-                .sharedBackgroundVisibility(.hidden)
+            ToolbarItem(placement: placement) {
+                if box { content().toolbarBox() } else { content() }
+            }
+            .sharedBackgroundVisibility(.hidden)
         } else {
             ToolbarItem(placement: placement) { content() }
         }
@@ -24,11 +28,56 @@ extension View {
                 .buttonStyle(.borderless)
                 .padding(.horizontal, padding)
                 .frame(minWidth: ToolbarBoxStyle.height, minHeight: ToolbarBoxStyle.height)
-                .background(ToolbarBoxStyle.fill, in: RoundedRectangle(cornerRadius: 8))
-                .contentShape(RoundedRectangle(cornerRadius: 8))
+                .background(ToolbarBoxStyle.fill, in: RoundedRectangle(cornerRadius: Corner.radius))
+                .contentShape(RoundedRectangle(cornerRadius: Corner.radius))
         } else {
             self
         }
+    }
+}
+
+/// One corner radius for the whole app: every box, card, field, row and tab. Only the tiny text badges
+/// inside them ("Off", "⌥⌘S", "$ example") use the small one, or they'd turn into pills.
+enum Corner {
+    static let radius: CGFloat = 8
+    static let small: CGFloat = 4
+}
+
+/// Tabs and switches, in a grey box like the toolbar's: the chosen one a shade lighter.
+struct BoxPicker<Value: Hashable>: View {
+    struct Option {
+        let value: Value
+        let title: String
+        var symbol: String? = nil
+    }
+
+    @Binding var selection: Value
+    let options: [Option]
+    /// Every option as wide as the widest, filling the space.
+    var fill = false
+    var height: CGFloat = 26
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.value) { option in
+                let picked = option.value == selection
+                Button { selection = option.value } label: {
+                    Group {
+                        if let symbol = option.symbol { Label(option.title, systemImage: symbol) } else { Text(option.title) }
+                    }
+                    .lineLimit(1)
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: fill ? .infinity : nil, minHeight: height - 4, maxHeight: height - 4)
+                    .background(picked ? Color.primary.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: Corner.radius))
+                    .contentShape(RoundedRectangle(cornerRadius: Corner.radius))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(picked ? .primary : .secondary)
+                .accessibilityAddTraits(picked ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(ToolbarBoxStyle.fill, in: RoundedRectangle(cornerRadius: Corner.radius))
     }
 }
 
@@ -63,9 +112,9 @@ struct ToolbarSearchField: View {
 private struct SearchBoxBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26, *) {
-            content.background(ToolbarBoxStyle.fill, in: RoundedRectangle(cornerRadius: 8))
+            content.background(ToolbarBoxStyle.fill, in: RoundedRectangle(cornerRadius: Corner.radius))
         } else {
-            content.frame(height: 26).background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+            content.frame(height: 26).background(.quaternary, in: RoundedRectangle(cornerRadius: Corner.radius))
         }
     }
 }

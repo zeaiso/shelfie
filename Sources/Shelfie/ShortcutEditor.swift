@@ -99,7 +99,7 @@ struct ShortcutEditor: View {
                         Text(usage)
                             .font(.system(.caption, design: .monospaced))
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                            .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: Corner.small))
                     }
                 }
                 .font(.caption)
@@ -256,8 +256,8 @@ struct ShortcutEditor: View {
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .frame(minHeight: 110)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: Corner.radius))
+                .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(.separator))
             HStack(spacing: 6) {
                 Text("Insert:").foregroundStyle(.secondary)
                 ForEach([("$1", "first word"), ("\"$@\"", "all words"), ("${1:-8000}", "with default")], id: \.0) { code, meaning in
@@ -366,23 +366,7 @@ struct KindSwitch: View {
     @Binding var kind: ShortcutKind
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(ShortcutKind.allCases) { k in
-                Button {
-                    kind = k
-                } label: {
-                    Label(k.title, systemImage: k.symbol)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 5)
-                        .background(kind == k ? Color.primary.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 5))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(kind == k ? .primary : .secondary)
-                .accessibilityAddTraits(kind == k ? .isSelected : [])
-            }
-        }
-        .padding(2)
-        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
+        BoxPicker(selection: $kind, options: ShortcutKind.allCases.map { .init(value: $0, title: $0.title, symbol: $0.symbol) },
+                  fill: true, height: 30)
     }
 }

@@ -81,8 +81,8 @@ struct TerminalEditor: View {
                         .textFieldStyle(.plain)
                         .fixedSize()
                         .padding(.horizontal, 4).padding(.vertical, 1)
-                        .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: 4))
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.accentColor.opacity(0.6)))
+                        .background(Color.accentColor.opacity(0.18), in: RoundedRectangle(cornerRadius: Corner.small))
+                        .overlay(RoundedRectangle(cornerRadius: Corner.small).stroke(Color.accentColor.opacity(0.6)))
                     Text("() {")
                 }
             }
@@ -231,8 +231,8 @@ private struct TryIt: View {
             }
         }
         .padding(14)
-        .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor)))
+        .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: Corner.radius))
+        .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(Color(nsColor: .separatorColor)))
         .padding(.leading, 98)
         .onChange(of: shortcut.id) { output = ""; arguments = "" }
     }

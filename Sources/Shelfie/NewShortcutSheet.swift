@@ -30,8 +30,8 @@ struct NewShortcutSheet: View {
                         .padding(8)
                         .frame(maxWidth: .infinity)
                         .background(draft.kind == kind ? kind.color.opacity(0.18) : Color.primary.opacity(0.05),
-                                    in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8)
+                                    in: RoundedRectangle(cornerRadius: Corner.radius))
+                        .overlay(RoundedRectangle(cornerRadius: Corner.radius)
                             .stroke(draft.kind == kind ? kind.color : Color(nsColor: .separatorColor)))
                         .contentShape(Rectangle())
                     }
@@ -167,11 +167,8 @@ struct NewShortcutSheet: View {
                 }
             }
             field("When you type it") {
-                Picker("When you type it", selection: $draft.folderAction) {
-                    ForEach(FolderAction.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                BoxPicker(selection: $draft.folderAction,
+                          options: FolderAction.allCases.map { .init(value: $0, title: $0.title) }, fill: true)
             }
         }
     }
@@ -183,8 +180,8 @@ struct NewShortcutSheet: View {
                 .scrollContentBackground(.hidden)
                 .padding(6)
                 .frame(height: 72)
-                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: Corner.radius))
+                .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(.separator))
             Text("Use $1 for the first word you type after the name, \"$@\" for all of them.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -216,7 +213,7 @@ struct NewShortcutSheet: View {
         .font(.system(.callout, design: .monospaced))
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(10)
-        .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+        .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: Corner.radius))
     }
 
     private func field<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {

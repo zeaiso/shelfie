@@ -77,7 +77,7 @@ struct MenuBarCompanion: View {
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                        .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: Corner.small))
                         .help("Opens this from any app")
                 }
             }
@@ -192,7 +192,7 @@ struct MenuBarCompanion: View {
         .foregroundStyle(isSelected ? .white : .primary)
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(isSelected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(isSelected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: Corner.radius))
         .contentShape(Rectangle())
         .onHover { if $0 { movedByKey = false; selected = s.id } }
         .onTapGesture { activate(s) }
@@ -212,7 +212,7 @@ struct MenuBarCompanion: View {
         Text(text)
             .font(.caption2.weight(.medium))
             .padding(.horizontal, 5).padding(.vertical, 2)
-            .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
+            .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: Corner.small))
     }
 
     private func footerButton(_ title: String, key: String, action: @escaping () -> Void) -> some View {
@@ -300,7 +300,7 @@ struct MenuBarCompanion: View {
                 }
                 .foregroundStyle(isPicked ? .white : .primary)
                 .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(isPicked ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(isPicked ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: Corner.radius))
                 .contentShape(Rectangle())
                 .onHover { if $0 { pick = i } }
                 .onTapGesture { choose(target, for: app) }

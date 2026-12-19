@@ -91,12 +91,12 @@ struct ContentView: View {
             }
         }
         .toolbar {
-            BoxedItem(placement: .navigation) {
-                Picker("Look", selection: $windowStyle) {
-                    Label("Standard", systemImage: "sidebar.left").tag("standard")
-                    Label("Terminal", systemImage: "terminal").tag("terminal")
-                }
-                .pickerStyle(.segmented)
+            BoxedItem(placement: .navigation, box: false) {
+                BoxPicker(selection: $windowStyle, options: [
+                    .init(value: "standard", title: "Standard", symbol: "sidebar.left"),
+                    .init(value: "terminal", title: "Terminal", symbol: "terminal"),
+                ], height: ToolbarBoxStyle.height)
+                .labelStyle(.iconOnly)
                 .help("Standard, or a terminal style window with a folder tree and tabs")
             }
             BoxedItem(placement: .primaryAction) {
@@ -390,7 +390,7 @@ struct GroupsHeader: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(hovering ? .primary : .secondary)
                     .frame(width: 20, height: 18)
-                    .background(hovering ? Color.primary.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 4))
+                    .background(hovering ? Color.primary.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: Corner.small))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -449,7 +449,7 @@ struct ShortcutRow: View {
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                    .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: Corner.small))
             } else if validation.isError {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     .help(validation.message ?? "")
@@ -598,12 +598,10 @@ struct ScriptPreview: View {
                         .textSelection(.enabled)
                 }
                 Spacer()
-                Picker("Shell", selection: $fish) {
-                    Text("zsh and bash").tag(false)
-                    Text("fish").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                BoxPicker(selection: $fish, options: [
+                    .init(value: false, title: "zsh and bash"),
+                    .init(value: true, title: "fish"),
+                ])
                 .fixedSize()
             }
             ScrollView([.vertical, .horizontal]) {
@@ -614,8 +612,8 @@ struct ScriptPreview: View {
                     .padding(12)
             }
             .background(Color(nsColor: .textBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
+            .clipShape(RoundedRectangle(cornerRadius: Corner.radius))
+            .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(.separator))
             HStack {
                 Button("Reveal in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -670,7 +668,7 @@ struct CodeBlock: View {
             }
         }
         .padding(10)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator.opacity(0.6)))
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: Corner.radius))
+        .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(.separator.opacity(0.6)))
     }
 }

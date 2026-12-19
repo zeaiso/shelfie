@@ -101,7 +101,7 @@ struct GroupSheet: View {
                     SymbolTile(symbol: "macwindow.badge.plus", color: color.color, size: 24)
                 }
                 .padding(10)
-                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+                .background(.background.secondary, in: RoundedRectangle(cornerRadius: Corner.radius))
             }
 
             HStack {
