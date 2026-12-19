@@ -31,7 +31,7 @@ struct FirstRunView: View {
 
                 HStack(alignment: .top, spacing: 14) {
                     ForEach(ShortcutKind.allCases) { kind in
-                        KindCard(kind: kind) { store.add(kind: kind) }
+                        KindCard(kind: kind) { store.startCreating(kind) }
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)

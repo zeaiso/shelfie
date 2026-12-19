@@ -16,6 +16,8 @@ final class ShortcutStore {
     var groupFilter: String?
     /// Shows the sheet that asks what a new shortcut should do.
     var isCreating = false
+    /// The kind the New Shortcut sheet starts with.
+    var creatingKind: ShortcutKind = .command
     var lastError: String?
     /// Set when the saved file couldn't be fully read. Stays until the next launch, unlike `lastError`.
     var loadError: String?
@@ -95,8 +97,9 @@ final class ShortcutStore {
         if shortcuts[i] != shortcut { shortcuts[i] = shortcut }
     }
 
-    /// Opens the "New Shortcut" sheet.
-    func startCreating() {
+    /// Opens the "New Shortcut" sheet, starting with the given kind.
+    func startCreating(_ kind: ShortcutKind = .command) {
+        creatingKind = kind
         section = .mine
         isCreating = true
     }
