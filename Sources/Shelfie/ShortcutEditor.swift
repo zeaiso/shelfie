@@ -14,28 +14,9 @@ struct ShortcutEditor: View {
         )
     }
 
-    /// "form" or "code": the grouped form, or the terminal style editor.
-    @AppStorage("editorStyle") private var style = "form"
-
     var body: some View {
-        Group {
-            if style == "code" {
-                TerminalEditor(id: id)
-                    .navigationTitle(shortcut.wrappedValue.name.isEmpty ? "Untitled" : shortcut.wrappedValue.name)
-                    .navigationSubtitle(shortcut.wrappedValue.group)
-            } else {
-                form
-            }
-        }
+        form
         .toolbar {
-            ToolbarItem {
-                Picker("Editor", selection: $style) {
-                    Label("Form", systemImage: "list.bullet.rectangle").tag("form")
-                    Label("Code", systemImage: "chevron.left.forwardslash.chevron.right").tag("code")
-                }
-                .pickerStyle(.segmented)
-                .help("Edit as a form, or as the shell function itself")
-            }
             ToolbarItem {
                 let s = shortcut.wrappedValue
                 Button { Runner.run(s, store: store) } label: {

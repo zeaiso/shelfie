@@ -47,6 +47,8 @@ struct ContentView: View {
     @State private var ideaTopic: String?
     @State private var basicSelection: Catalog.Basic.ID?
     @State private var foundSelection: FoundShortcut.ID?
+    /// "standard" or "terminal": the whole window's look.
+    @AppStorage("windowStyle") private var windowStyle = "standard"
 
     /// My Shortcuts is empty: one welcome screen instead of an empty list next to an empty editor.
     private var isFirstRun: Bool { store.section == .mine && store.shortcuts.isEmpty }
@@ -54,7 +56,9 @@ struct ContentView: View {
     var body: some View {
         @Bindable var store = store
         Group {
-            if isFirstRun {
+            if windowStyle == "terminal" {
+                TerminalWindow()
+            } else if isFirstRun {
                 NavigationSplitView(columnVisibility: $columns) {
                     sidebar
                 } detail: {
@@ -72,6 +76,14 @@ struct ContentView: View {
             }
         }
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Picker("Look", selection: $windowStyle) {
+                    Label("Standard", systemImage: "sidebar.left").tag("standard")
+                    Label("Terminal", systemImage: "terminal").tag("terminal")
+                }
+                .pickerStyle(.segmented)
+                .help("Standard, or a terminal style window with a folder tree and tabs")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button { showScript = true } label: { Label("View Script", systemImage: "doc.text.magnifyingglass") }
                     .help("Show the generated shell script")
