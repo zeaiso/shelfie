@@ -39,6 +39,14 @@ struct MenuBarCompanion: View {
                     .onKeyPress(.downArrow) { move(1, in: flat); return .handled }
                     .onKeyPress(.upArrow) { move(-1, in: flat); return .handled }
                     .onSubmit { if let s = flat.first(where: { $0.id == selected }) { activate(s) } }
+                if QuickLaunchHotKey.isWanted {
+                    Text(QuickLaunchHotKey.label)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 2)
+                        .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                        .help("Opens this from any app")
+                }
             }
             .padding(12)
             Divider()
@@ -105,9 +113,9 @@ struct MenuBarCompanion: View {
             if !group.isEmpty {
                 Circle().fill(store.color(ofGroup: group).color).frame(width: 7, height: 7)
             }
-            Text(group.isEmpty ? "No Group" : group)
+            Text(group.isEmpty ? "No Group" : group.uppercased())
         }
-        .font(.caption.weight(.semibold))
+        .font(.caption2.weight(.semibold))
         .foregroundStyle(.secondary)
         .padding(.horizontal, 8)
         .padding(.top, 8)
@@ -121,13 +129,14 @@ struct MenuBarCompanion: View {
             ShortcutIcon(shortcut: s, size: 26)
             VStack(alignment: .leading, spacing: 1) {
                 Text(s.name).font(.system(.body, design: .monospaced).weight(.medium))
-                Text(validation.isError ? (validation.message ?? "") : whatHappens(s))
+                Text(validation.message ?? whatHappens(s))
                     .font(.caption)
-                    .foregroundStyle(validation.isError ? AnyShapeStyle(.orange) : AnyShapeStyle(isSelected ? .white.opacity(0.8) : .secondary))
+                    .foregroundStyle(validation.message != nil && !isSelected ? AnyShapeStyle(.orange)
+                                     : AnyShapeStyle(isSelected ? .white.opacity(0.8) : .secondary))
                     .lineLimit(1)
             }
             Spacer(minLength: 4)
-            if validation.isError {
+            if validation.isError || (validation.message != nil && !isSelected) {
                 Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
             } else if isSelected {
                 HStack(spacing: 4) {
@@ -173,7 +182,7 @@ struct MenuBarCompanion: View {
         if !clickRuns { return "Copies “\(s.name)”" }
         let terminal = TerminalApp.current.title
         switch s.kind {
-        case .openApp: return s.appName.isEmpty ? "No app selected" : "Opens in \(s.appName)"
+        case .openApp: return s.appName.isEmpty ? "No app selected" : "Opens \(s.appName)"
         case .goToFolder:
             switch s.folderAction {
             case .terminal: return "New \(terminal) window"

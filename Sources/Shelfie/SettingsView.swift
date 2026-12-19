@@ -7,6 +7,7 @@ enum Prefs {
     static let terminalApp = "terminalApp"
     static let menuClickRuns = "menuClickRuns"
     static let checkForUpdates = "checkForUpdates"
+    static let quickLaunchHotKey = "quickLaunchHotKey"
 
     @MainActor
     static func applyDockPolicy() {
@@ -23,6 +24,7 @@ struct SettingsView: View {
     @AppStorage(Prefs.terminalApp) private var terminalApp = TerminalApp.terminal.rawValue
     @AppStorage(Prefs.menuClickRuns) private var menuClickRuns = true
     @AppStorage(Prefs.checkForUpdates) private var checkForUpdates = true
+    @AppStorage(Prefs.quickLaunchHotKey) private var quickLaunchHotKey = true
     @State private var confirmDisconnect: ShellKind?
 
     var body: some View {
@@ -59,6 +61,9 @@ struct SettingsView: View {
                     Text("Copies its name").tag(false)
                 }
                 .disabled(!showInMenuBar)
+                Toggle("Open it with \(QuickLaunchHotKey.label) from any app", isOn: $quickLaunchHotKey)
+                    .disabled(!showInMenuBar)
+                    .help("Some apps use \(QuickLaunchHotKey.label) themselves, Xcode for Save All. Turn this off to leave it to them.")
                 Toggle("Hide the Dock icon", isOn: $hideDockIcon)
                     .disabled(!showInMenuBar)
                     .help("The app then only lives in the menu bar")
@@ -98,7 +103,8 @@ struct SettingsView: View {
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
         .onAppear { store.refreshConnections() }
-        .onChange(of: showInMenuBar) { Prefs.applyDockPolicy() }
+        .onChange(of: showInMenuBar) { Prefs.applyDockPolicy(); QuickLaunchHotKey.update() }
+        .onChange(of: quickLaunchHotKey) { QuickLaunchHotKey.update() }
         .onChange(of: hideDockIcon) { Prefs.applyDockPolicy() }
         .confirmationDialog("Disconnect \(confirmDisconnect?.title ?? "")?",
                             isPresented: Binding(get: { confirmDisconnect != nil }, set: { if !$0 { confirmDisconnect = nil } }),

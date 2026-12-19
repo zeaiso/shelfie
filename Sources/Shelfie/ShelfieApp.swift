@@ -8,6 +8,7 @@ struct ShelfieApp: App {
     init() {
         // Needed when launched as a bare binary (swift run). Inside the .app bundle it's harmless.
         Prefs.applyDockPolicy()
+        QuickLaunchHotKey.update()
     }
 
     var body: some Scene {
