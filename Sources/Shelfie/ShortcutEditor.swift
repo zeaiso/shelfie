@@ -6,6 +6,7 @@ struct ShortcutEditor: View {
     @Environment(\.undoManager) private var undoManager
     let id: Shortcut.ID
     @State private var confirmDelete = false
+    @AppStorage("showInspector") private var showInspector = true
 
     private var shortcut: Binding<Shortcut> {
         Binding(
@@ -18,26 +19,24 @@ struct ShortcutEditor: View {
         let s = shortcut.wrappedValue
         let validation = ShellGenerator.validate(s, among: store.shortcuts)
 
-        Form {
-            Section {
-                HStack(alignment: .center, spacing: 14) {
-                    ShortcutIcon(shortcut: s, size: 52)
-                    VStack(alignment: .leading, spacing: 4) {
-                        TextField("Command name", text: shortcut.name, prompt: Text("name"))
-                            .labelsHidden()
-                            .textFieldStyle(.plain)
-                            .font(.system(size: 22, weight: .semibold, design: .monospaced))
-                        Text("Type this in Terminal: \(usageExample(s))")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Toggle("Enabled", isOn: shortcut.isEnabled)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .help(s.isEnabled ? "Enabled" : "Disabled")
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                header(s)
+
+                Picker("Kind", selection: shortcut.kind) {
+                    ForEach(ShortcutKind.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
                 }
-                .padding(.vertical, 4)
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .fixedSize()
+
+                sentence(s)
+
+                switch s.kind {
+                case .openApp: appSection
+                case .goToFolder: folderSection
+                case .command: commandSection
+                }
 
                 if let message = validation.message {
                     Label(message, systemImage: validation.isError ? "xmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -45,60 +44,14 @@ struct ShortcutEditor: View {
                         .font(.callout)
                 }
             }
-
-            Section {
-                switch s.kind {
-                case .openApp: appSection
-                case .goToFolder: folderSection
-                case .command: commandSection
-                }
-            } header: {
-                Label(s.kind.title, systemImage: s.kind.symbol)
-            }
-
-            Section("Group") {
-                HStack {
-                    TextField("Group", text: shortcut.group, prompt: Text("No group"))
-                        .labelsHidden()
-                    if !store.groups.isEmpty {
-                        Menu("Choose") {
-                            ForEach(store.groups, id: \.self) { group in
-                                Button(group) { shortcut.wrappedValue.group = group }
-                            }
-                            if !s.group.isEmpty {
-                                Divider()
-                                Button("No Group") { shortcut.wrappedValue.group = "" }
-                            }
-                        }
-                        .fixedSize()
-                    }
-                }
-            }
-
-            Section("Note") {
-                TextField("Note", text: shortcut.note, prompt: Text("Optional description, shown as a comment"), axis: .vertical)
-                    .labelsHidden()
-                    .lineLimit(1...4)
-            }
-
-            Section("Generated code") {
-                Text(ShellGenerator.function(for: s))
-                    .font(.system(.callout, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(8)
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-            }
-
-            Section {
-                HStack {
-                    Button("Duplicate") { store.duplicate(id) }
-                    Spacer()
-                    Button("Delete Shortcut…", role: .destructive) { confirmDelete = true }
-                }
-            }
+            .padding(24)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
         }
-        .formStyle(.grouped)
+        .inspector(isPresented: $showInspector) {
+            ShortcutInspector(id: id, confirmDelete: $confirmDelete)
+                .inspectorColumnWidth(min: 240, ideal: 270, max: 340)
+        }
         .toolbar {
             ToolbarItem {
                 Button { Runner.run(s, store: store) } label: {
@@ -107,11 +60,83 @@ struct ShortcutEditor: View {
                 .help(runHelp(s))
                 .disabled(validation.isError)
             }
+            ToolbarItem {
+                Button { showInspector.toggle() } label: {
+                    Label("Inspector", systemImage: "sidebar.right")
+                }
+                .help(showInspector ? "Hide the inspector" : "Show the inspector")
+            }
         }
         .navigationTitle(s.name.isEmpty ? "Untitled" : s.name)
         .confirmationDialog("Delete “\(s.name)”?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { store.delete(id, undoManager: undoManager) }
         }
+    }
+
+    /// The tile, the name and the on/off switch, on the group's color.
+    private func header(_ s: Shortcut) -> some View {
+        let tint = s.group.isEmpty ? s.kind.color : store.color(ofGroup: s.group).color
+        return HStack(alignment: .center, spacing: 14) {
+            ShortcutIcon(shortcut: s, size: 52)
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Command name", text: shortcut.name, prompt: Text("name"))
+                    .labelsHidden()
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                Text(s.note.isEmpty ? s.subtitle : s.note)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Toggle("Enabled", isOn: shortcut.isEnabled)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .help(s.isEnabled ? "Enabled" : "Disabled")
+        }
+        .padding(16)
+        .background(
+            LinearGradient(colors: [tint.opacity(0.28), tint.opacity(0.06)], startPoint: .leading, endPoint: .trailing),
+            in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(tint.opacity(0.35)))
+    }
+
+    /// "When I type serve port, run this:", with what you type as chips.
+    private func sentence(_ s: Shortcut) -> some View {
+        HStack(spacing: 8) {
+            Text("When I type")
+            chip(s.name.isEmpty ? "…" : s.name, strong: true)
+            ForEach(Self.arguments(of: s), id: \.self) { chip($0, strong: false) }
+            Text(s.kind == .command ? ", run this:" : s.kind == .goToFolder ? ", go to:" : ", open it in:")
+                .padding(.leading, -6)
+        }
+        .font(.title3)
+    }
+
+    private func chip(_ text: String, strong: Bool) -> some View {
+        Text(text)
+            .font(.system(.title3, design: .monospaced).weight(strong ? .semibold : .regular))
+            .foregroundStyle(strong ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(strong ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// What you type after the name, read from the command. Named by position, because the command
+    /// doesn't say what an argument means. In brackets when it's optional.
+    static func arguments(of s: Shortcut) -> [String] {
+        switch s.kind {
+        case .openApp: return s.defaultToCurrentFolder ? ["[file]"] : ["file"]
+        case .goToFolder: return []
+        case .command:
+            let c = s.command
+            if c.contains("$@") || c.contains("$*") { return ["words…"] }
+            let numbers = (1...9).filter { c.contains("$\($0)") || c.contains("${\($0)") }
+            return numbers.map { n in c.contains("${\(n):-") ? "[\(Self.ordinal(n))]" : Self.ordinal(n) }
+        }
+    }
+
+    private static func ordinal(_ n: Int) -> String {
+        ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"][n - 1]
     }
 
     // MARK: - Sections
@@ -190,9 +215,24 @@ struct ShortcutEditor: View {
                 .frame(minHeight: 110)
                 .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
-            Text("Use \"$@\" for all arguments, $1, $2… for single ones. Example: git add -A && git commit -m \"$*\"")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text("Insert:").foregroundStyle(.secondary)
+                ForEach([("$1", "first word"), ("\"$@\"", "all words"), ("${1:-8000}", "with default")], id: \.0) { code, meaning in
+                    Button {
+                        shortcut.wrappedValue.command += code
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(code).font(.system(.caption, design: .monospaced))
+                            Text(meaning).foregroundStyle(.secondary)
+                        }
+                        .fixedSize()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Adds \(code) at the end of the command")
+                }
+            }
+            .font(.caption)
         }
     }
 

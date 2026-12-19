@@ -25,6 +25,10 @@ final class ShortcutStore {
     /// Every command installed on this Mac that isn't already one of the hand written basics. Loaded in the background.
     var installedCommands: [Catalog.Basic] = []
     var allBasics: [Catalog.Basic] { Catalog.basics + installedCommands }
+    /// Colors people picked for their groups. Groups without one get `GroupColor.automatic`.
+    var groupColors: [String: GroupColor] = [:] {
+        didSet { if persists { GroupColors.save(groupColors) } }
+    }
 
     static let dataURL = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -45,6 +49,7 @@ final class ShortcutStore {
 
     init() {
         let migrated = Migration.run()
+        groupColors = GroupColors.load()
         load()
         refreshConnections()
         rescan()
@@ -149,6 +154,15 @@ final class ShortcutStore {
         return shortcuts.map(\.group).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
+    func color(ofGroup group: String) -> GroupColor {
+        groupColors[group] ?? GroupColor.automatic(for: group)
+    }
+
+    func setColor(_ color: GroupColor, ofGroup group: String) {
+        guard !group.isEmpty else { return }
+        groupColors[group] = color
+    }
+
     func setGroup(_ group: String, for id: Shortcut.ID) {
         guard var s = binding(for: id) else { return }
         s.group = group.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -158,6 +172,10 @@ final class ShortcutStore {
     func renameGroup(_ old: String, to new: String) {
         let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !old.isEmpty, old != name else { return }
+        // The color goes with the group, unless the new name already has one of its own.
+        if let color = groupColors.removeValue(forKey: old), !name.isEmpty, groupColors[name] == nil {
+            groupColors[name] = color
+        }
         shortcuts = shortcuts.map { s in
             var s = s
             if s.group == old { s.group = name }

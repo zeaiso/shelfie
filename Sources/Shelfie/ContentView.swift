@@ -218,13 +218,25 @@ struct MyShortcutsList: View {
     }
 
     private func header(_ group: String) -> some View {
-        HStack {
+        HStack(spacing: 6) {
+            if !group.isEmpty {
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(store.color(ofGroup: group).color)
+                    .frame(width: 3, height: 12)
+            }
             Text(group.isEmpty ? "No Group" : group)
             Spacer()
+            Text("\(store.shortcuts.filter { $0.group == group }.count)")
+                .monospacedDigit()
+                .foregroundStyle(.tertiary)
         }
         .contentShape(Rectangle())
         .contextMenu {
             if !group.isEmpty {
+                Picker("Color", selection: Binding(get: { store.color(ofGroup: group) },
+                                                   set: { store.setColor($0, ofGroup: group) })) {
+                    ForEach(GroupColor.allCases) { Text($0.title).tag($0) }
+                }
                 Button("Rename Group…") { nameField = group; renamingGroup = group }
                 Button("Remove Group") { store.ungroup(group) }
             }
@@ -282,6 +294,7 @@ struct ShortcutRow: View {
 }
 
 struct ShortcutIcon: View {
+    @Environment(ShortcutStore.self) private var store
     let shortcut: Shortcut
     var size: CGFloat = 32
 
@@ -299,12 +312,9 @@ struct ShortcutIcon: View {
         .frame(width: size, height: size)
     }
 
+    /// The group's color, so a group's shortcuts look alike. Without a group, the kind's color.
     private var color: Color {
-        switch shortcut.kind {
-        case .openApp: .blue
-        case .goToFolder: .orange
-        case .command: .gray
-        }
+        shortcut.group.isEmpty ? shortcut.kind.color : store.color(ofGroup: shortcut.group).color
     }
 }
 
