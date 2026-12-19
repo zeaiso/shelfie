@@ -14,11 +14,48 @@ struct ShortcutEditor: View {
         )
     }
 
+    /// "form" or "code": the grouped form, or the terminal style editor.
+    @AppStorage("editorStyle") private var style = "form"
+
     var body: some View {
+        Group {
+            if style == "code" {
+                TerminalEditor(id: id)
+                    .navigationTitle(shortcut.wrappedValue.name.isEmpty ? "Untitled" : shortcut.wrappedValue.name)
+                    .navigationSubtitle(shortcut.wrappedValue.group)
+            } else {
+                form
+            }
+        }
+        .toolbar {
+            ToolbarItem {
+                Picker("Editor", selection: $style) {
+                    Label("Form", systemImage: "list.bullet.rectangle").tag("form")
+                    Label("Code", systemImage: "chevron.left.forwardslash.chevron.right").tag("code")
+                }
+                .pickerStyle(.segmented)
+                .help("Edit as a form, or as the shell function itself")
+            }
+            ToolbarItem {
+                let s = shortcut.wrappedValue
+                Button { Runner.run(s, store: store) } label: {
+                    Label("Try in \(TerminalApp.current.title)", systemImage: "play.fill")
+                        .labelStyle(.titleAndIcon)
+                }
+                .help(runHelp(s))
+                .disabled(ShellGenerator.validate(s, among: store.shortcuts).isError)
+            }
+        }
+        .confirmationDialog("Delete “\(shortcut.wrappedValue.name)”?", isPresented: $confirmDelete) {
+            Button("Delete", role: .destructive) { store.delete(id, undoManager: undoManager) }
+        }
+    }
+
+    private var form: some View {
         let s = shortcut.wrappedValue
         let validation = ShellGenerator.validate(s, among: store.shortcuts)
 
-        Form {
+        return Form {
             Section {
                 header(s)
                 if let message = validation.message {
@@ -74,21 +111,8 @@ struct ShortcutEditor: View {
             }
         }
         .formStyle(.grouped)
-        .toolbar {
-            ToolbarItem {
-                Button { Runner.run(s, store: store) } label: {
-                    Label("Try in \(TerminalApp.current.title)", systemImage: "play.fill")
-                        .labelStyle(.titleAndIcon)
-                }
-                .help(runHelp(s))
-                .disabled(validation.isError)
-            }
-        }
         .navigationTitle(s.name.isEmpty ? "Untitled" : s.name)
         .navigationSubtitle(s.group)
-        .confirmationDialog("Delete “\(s.name)”?", isPresented: $confirmDelete) {
-            Button("Delete", role: .destructive) { store.delete(id, undoManager: undoManager) }
-        }
     }
 
     /// The tile, the name, how to type it, and the On switch.
