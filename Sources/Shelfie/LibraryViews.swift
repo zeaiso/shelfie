@@ -266,10 +266,26 @@ struct IdeaPage: View {
 
 // MARK: - macOS basics
 
+/// The four kinds of basics, as tabs above the list.
+enum BasicsTab: String, CaseIterable, Identifiable {
+    case everyday = "Everyday", mac = "Mac only", keys = "Keys", installed = "Installed"
+    var id: String { rawValue }
+
+    var kind: Catalog.Basic.Kind {
+        switch self {
+        case .everyday: .unix
+        case .mac: .command
+        case .keys: .key
+        case .installed: .installed
+        }
+    }
+}
+
 struct BasicsList: View {
     @Environment(ShortcutStore.self) private var store
     let search: String
     @Binding var selection: Catalog.Basic.ID?
+    @AppStorage("basicsTab") private var tab = BasicsTab.everyday
     @AppStorage("showUndescribedCommands") private var showAll = false
 
     /// Installed commands without a manual page are mostly system helpers, so they stay hidden unless you ask.
@@ -285,59 +301,100 @@ struct BasicsList: View {
             || item.examples.contains { $0.code.localizedCaseInsensitiveContains(search) }
     }
 
-    /// The hand written basics first, then everything installed on this Mac, grouped by where it came from.
+    /// While searching: every kind, as sections. Otherwise the chosen tab; installed ones by where they came from.
     private var sections: [(title: String, items: [Catalog.Basic])] {
-        let written = [Catalog.Basic.Kind.unix, .command, .key].map { kind in
-            (kind.rawValue, Catalog.basics.filter { $0.kind == kind && matches($0) })
+        let tabs = search.isEmpty ? [tab] : BasicsTab.allCases
+        return tabs.flatMap { tab -> [(String, [Catalog.Basic])] in
+            if tab == .installed {
+                return InstalledCommands.Source.allCases.map { source in
+                    (source.rawValue, installed.filter { $0.group == source.rawValue && matches($0) })
+                }
+            }
+            return [(tab.kind.rawValue, Catalog.basics.filter { $0.kind == tab.kind && matches($0) })]
         }
-        let found = InstalledCommands.Source.allCases.map { source in
-            (source.rawValue, installed.filter { $0.group == source.rawValue && matches($0) })
-        }
-        return (written + found).filter { !$0.1.isEmpty }.map { (title: $0.0, items: $0.1) }
+        .filter { !$0.1.isEmpty }
+        .map { (title: $0.0, items: $0.1) }
     }
 
     var body: some View {
-        List(selection: $selection) {
-            ForEach(sections, id: \.title) { section in
-                Section {
-                    ForEach(section.items) { item in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(item.title)
-                                .font(.system(.body, design: item.kind == .key ? .default : .monospaced).weight(.medium))
-                            Text(item.summary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        .padding(.vertical, 2)
-                        .tag(item.id)
-                    }
-                } header: {
-                    Text("\(section.title)  \(section.items.count)")
-                }
+        VStack(spacing: 0) {
+            Picker("Show", selection: $tab) {
+                ForEach(BasicsTab.allCases) { Text($0.rawValue).tag($0) }
             }
-            if store.installedCommands.isEmpty {
-                Section("Installed on this Mac") {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Looking for the commands on this Mac…").foregroundStyle(.secondary)
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .disabled(!search.isEmpty)
+            .help(search.isEmpty ? "" : "Searching shows every kind")
+
+            List(selection: $selection) {
+                let sections = sections
+                ForEach(sections, id: \.title) { section in
+                    Section {
+                        ForEach(section.items) { BasicRow(item: $0).tag($0.id) }
+                    } header: {
+                        // One section needs no header while a tab is chosen.
+                        if sections.count > 1 || !search.isEmpty { Text("\(section.title)  \(section.items.count)") }
                     }
                 }
-            } else if hiddenCount > 0 && search.isEmpty {
-                Section {
-                    Toggle(isOn: $showAll) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Show \(hiddenCount) commands without a manual")
-                            Text("Mostly helpers macOS uses by itself")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
+                if tab == .installed || !search.isEmpty {
+                    installedFooter
                 }
             }
         }
+        .onChange(of: tab) { selection = nil }
+    }
+
+    @ViewBuilder private var installedFooter: some View {
+        if store.installedCommands.isEmpty {
+            Section {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Looking for the commands on this Mac…").foregroundStyle(.secondary)
+                }
+            }
+        } else if hiddenCount > 0 && search.isEmpty {
+            Section {
+                Toggle(isOn: $showAll) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Show \(hiddenCount) commands without a manual")
+                        Text("Mostly helpers macOS uses by itself")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+            }
+        }
+    }
+}
+
+private struct BasicRow: View {
+    let item: Catalog.Basic
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.system(.body, design: item.kind == .key ? .default : .monospaced).weight(.medium))
+                Text(item.summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            switch item.caution?.level {
+            case .careful:
+                Text("Careful").font(.caption2.weight(.semibold)).foregroundStyle(.red)
+            case .warning:
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+            case nil:
+                EmptyView()
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -348,98 +405,49 @@ struct BasicDetail: View {
     @State private var loadingManual = false
 
     var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 14) {
-                    SymbolTile(symbol: symbol, color: color, size: 52)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title)
-                            .font(.system(size: 22, weight: .semibold,
-                                          design: item.kind == .key ? .default : .monospaced))
-                        Text(item.summary)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let man = item.manPage, let url = URL(string: "x-man-page://\(man)") {
-                        Button("Open Manual") { NSWorkspace.shared.open(url) }
-                            .help("Opens the full manual for \(man) in Terminal")
-                    }
-                }
-                .padding(.vertical, 4)
-            }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                header
 
-            if !item.examples.isEmpty {
-                Section("Examples") {
-                    ForEach(item.examples, id: \.self) { example in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(example.meaning.prefix(1).uppercased() + example.meaning.dropFirst())
-                                .foregroundStyle(.secondary)
-                            HStack(alignment: .top) {
-                                CodeBlock(code: example.code)
-                                if item.kind != .key {
-                                    Button {
-                                        makeShortcut(from: example)
-                                    } label: {
-                                        Image(systemName: "plus.circle")
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .help("Make this a shortcut")
-                                    .padding(.top, 10)
+                if let caution = item.caution {
+                    CautionBox(caution: caution)
+                }
+
+                if !item.examples.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Examples").font(.headline)
+                        VStack(spacing: 0) {
+                            ForEach(Array(item.examples.enumerated()), id: \.element) { index, example in
+                                if index > 0 { Divider() }
+                                ExampleRow(example: example, canMakeShortcut: item.kind != .key) {
+                                    makeShortcut(from: example)
                                 }
                             }
                         }
-                        .padding(.vertical, 2)
+                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor)))
                     }
                 }
-            }
 
-            if item.kind == .key {
-                Section {
+                if item.kind == .key {
                     Label("Works in Terminal, iTerm and most other terminal apps.", systemImage: "info.circle")
                         .foregroundStyle(.secondary)
                 }
-            }
 
-            if item.kind == .installed {
-                if loadingManual {
-                    Section { ProgressView().controlSize(.small).frame(maxWidth: .infinity) }
-                }
-                if let manual, !manual.usage.isEmpty {
-                    Section("How to use it") {
-                        CodeBlock(code: manual.usage.joined(separator: "\n"))
-                    }
-                }
-                if let manual, !manual.about.isEmpty {
-                    Section("What it does") {
-                        Text(manual.about)
-                            .textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                if item.kind == .installed { installedSections }
             }
-
-            if item.kind == .installed, let path = item.path {
-                Section {
-                    LabeledContent("Where it lives") {
-                        Text((path as NSString).abbreviatingWithTildeInPath)
-                            .font(.system(.body, design: .monospaced))
-                            .textSelection(.enabled)
-                    }
-                    if let group = item.group { LabeledContent("Came with", value: group.replacingOccurrences(of: "Installed with ", with: "")) }
-                    HStack {
-                        Spacer()
-                        Button("Make a Shortcut…") { makeShortcut(from: Catalog.Example(code: item.title, meaning: item.summary)) }
-                            .help("Creates a shortcut that runs \(item.title)")
-                    }
-                } footer: {
-                    Text(item.hasManual
-                         ? "Found on this Mac. Open Manual shows everything it can do."
-                         : "Found on this Mac. It has no manual page, but most commands explain themselves with \(item.title) --help.")
-                        .foregroundStyle(.secondary)
+            .padding(28)
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .toolbar {
+            if let man = item.manPage, let url = URL(string: "x-man-page://\(man)") {
+                ToolbarItem {
+                    Button("Open Manual") { NSWorkspace.shared.open(url) }
+                        .help("Opens the full manual for \(man) in Terminal")
                 }
             }
         }
-        .formStyle(.grouped)
         .task(id: item.id) {
             manual = nil
             guard item.kind == .installed, item.hasManual else { return }
@@ -450,31 +458,125 @@ struct BasicDetail: View {
         }
     }
 
-    private var symbol: String {
-        switch item.kind {
-        case .key: "keyboard"
-        case .unix: "chevron.left.forwardslash.chevron.right"
-        case .command: "apple.logo"
-        case .installed: item.group == InstalledCommands.Source.homebrew.rawValue ? "mug" : "terminal"
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(item.title)
+                    .font(.system(size: 28, weight: .semibold, design: item.kind == .key ? .default : .monospaced))
+                if item.caution?.level == .careful {
+                    Text("Careful")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(.red, in: RoundedRectangle(cornerRadius: 4))
+                }
+                Spacer()
+                Text(item.platform)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 5))
+            }
+            Text(item.summary)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private var color: Color {
-        switch item.kind {
-        case .key: .teal
-        case .unix: .indigo
-        case .command: .pink
-        case .installed: item.group == InstalledCommands.Source.homebrew.rawValue ? .orange : .gray
+    @ViewBuilder private var installedSections: some View {
+        if loadingManual {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+        }
+        if let manual, !manual.usage.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("How to use it").font(.headline)
+                CodeBlock(code: manual.usage.joined(separator: "\n"))
+            }
+        }
+        if let manual, !manual.about.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("What it does").font(.headline)
+                Text(manual.about)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        if let path = item.path {
+            VStack(alignment: .leading, spacing: 6) {
+                LabeledContent("Where it lives") {
+                    Text((path as NSString).abbreviatingWithTildeInPath)
+                        .font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+                Text(item.hasManual
+                     ? "Found on this Mac. Open Manual shows everything it can do."
+                     : "Found on this Mac. It has no manual page, but most commands explain themselves with \(item.title) --help.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button("Make Shortcut…") { makeShortcut(from: Catalog.Example(code: item.title, meaning: item.summary)) }
+                        .help("Make a shortcut that runs \(item.title)")
+                }
+            }
         }
     }
 
+    /// Opens the New Shortcut sheet with the example filled in. The name is left to you.
     private func makeShortcut(from example: Catalog.Example) {
-        var s = Shortcut.new(existing: store.shortcuts)
-        s.kind = .command
-        s.command = example.code
-        s.note = example.meaning.prefix(1).uppercased() + example.meaning.dropFirst()
-        store.adopt(s)
-        store.flash("Created a shortcut. Give it a name you'll remember.")
+        store.creatingDraft = Shortcut(name: "", kind: .command, command: example.code,
+                                       note: example.meaning.prefix(1).uppercased() + example.meaning.dropFirst())
+        // Stay on this page behind the sheet. Creating it switches to My Shortcuts.
+        store.creatingKind = .command
+        store.isCreating = true
+    }
+}
+
+/// "Before you press Return", in red for what destroys data, orange for what can surprise.
+private struct CautionBox: View {
+    let caution: Catalog.Caution
+
+    var body: some View {
+        let color: Color = caution.level == .careful ? .red : .orange
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(color)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Before you press Return").fontWeight(.semibold).foregroundStyle(color)
+                Text(caution.text).fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(color.opacity(0.6)))
+    }
+}
+
+private struct ExampleRow: View {
+    let example: Catalog.Example
+    let canMakeShortcut: Bool
+    let make: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(example.code)
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(example.isRisky ? .red : .green)
+                    .textSelection(.enabled)
+                Text(example.meaning.prefix(1).uppercased() + example.meaning.dropFirst())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            CopyButton(text: example.code).buttonStyle(.borderless)
+            if canMakeShortcut {
+                Button(action: make) { Label("Make Shortcut", systemImage: "plus") }
+                    .controlSize(.small)
+                    .help("Make a shortcut that runs this")
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
     }
 }
 

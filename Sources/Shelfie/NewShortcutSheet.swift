@@ -88,7 +88,8 @@ struct NewShortcutSheet: View {
         .padding(20)
         .frame(width: 540, height: 600, alignment: .top)
         .onAppear {
-            draft = Shortcut(name: "", kind: store.creatingKind, group: store.groupFilter ?? "")
+            draft = store.creatingDraft ?? Shortcut(name: "", kind: store.creatingKind, group: store.groupFilter ?? "")
+            store.creatingDraft = nil
             nameFocused = true
         }
         .sheet(isPresented: $makingGroup) {

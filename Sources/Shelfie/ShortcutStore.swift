@@ -18,6 +18,8 @@ final class ShortcutStore {
     var isCreating = false
     /// The kind the New Shortcut sheet starts with.
     var creatingKind: ShortcutKind = .command
+    /// A shortcut to start the New Shortcut sheet with, from an example in Terminal Basics.
+    var creatingDraft: Shortcut?
     /// Asks for a group sheet: a new group (moving a shortcut into it, if one is given) or editing one.
     var groupSheet: GroupSheetRequest?
     /// Asks to confirm deleting a group.
