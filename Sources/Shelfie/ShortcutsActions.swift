@@ -32,7 +32,7 @@ struct TerminalShortcutEntity: AppEntity {
 
 struct TerminalShortcutQuery: EntityStringQuery {
     @MainActor
-    private var all: [Shortcut] { ShortcutStore.shared.shortcuts.filter(\.isEnabled) }
+    private var all: [Shortcut] { ShortcutStore.shared.shortcuts.filter { $0.isEnabled && $0.inShortcutsApp } }
 
     @MainActor
     func entities(for identifiers: [UUID]) async throws -> [TerminalShortcutEntity] {
@@ -65,6 +65,9 @@ private func lookup(_ entity: TerminalShortcutEntity) throws -> Shortcut {
     }
     guard s.isEnabled else {
         throw ActionError(message: "The shortcut “\(s.name)” is turned off in Shelfie.")
+    }
+    guard s.inShortcutsApp else {
+        throw ActionError(message: "The shortcut “\(s.name)” isn't shown in the Shortcuts app. Turn it on in Shelfie.")
     }
     if case .error(let problem) = ShellGenerator.validate(s, among: store.shortcuts) {
         throw ActionError(message: "The shortcut “\(s.name)” has a problem: \(problem)")

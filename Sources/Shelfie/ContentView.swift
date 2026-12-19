@@ -33,8 +33,15 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+/// What the sidebar can select: a section, or one group of My Shortcuts.
+enum SidebarItem: Hashable {
+    case section(AppSection)
+    case group(String)
+}
+
 struct ContentView: View {
     @Environment(ShortcutStore.self) private var store
+    @State private var columns = NavigationSplitViewVisibility.all
     @State private var search = ""
     @State private var showScript = false
     @State private var ideaTopic: String?
@@ -48,7 +55,7 @@ struct ContentView: View {
         @Bindable var store = store
         Group {
             if isFirstRun {
-                NavigationSplitView {
+                NavigationSplitView(columnVisibility: $columns) {
                     sidebar
                 } detail: {
                     FirstRunView()
@@ -70,16 +77,55 @@ struct ContentView: View {
                     .help("Show the generated shell script")
             }
         }
+        .onChange(of: store.groups) { _, groups in
+            // The picked group is gone (its last shortcut moved or was deleted): show everything again.
+            if let group = store.groupFilter, !groups.contains(group) { store.groupFilter = nil }
+        }
         .sheet(isPresented: $showScript) { ScriptPreview() }
         .sheet(isPresented: $store.isCreating) { NewShortcutSheet().environment(store) }
     }
 
+    private var sidebarSelection: Binding<SidebarItem?> {
+        Binding(
+            get: {
+                if store.section == .mine, let group = store.groupFilter { return .group(group) }
+                return .section(store.section)
+            },
+            set: { item in
+                switch item {
+                case .section(let section): store.groupFilter = nil; store.section = section
+                case .group(let group): store.groupFilter = group; store.section = .mine
+                case nil: break
+                }
+            }
+        )
+    }
+
     private var sidebar: some View {
-        List(selection: Binding(get: { store.section }, set: { if let s = $0 { store.section = s } })) {
+        List(selection: sidebarSelection) {
             ForEach(AppSection.allCases) { section in
                 Label(section.title, systemImage: section.symbol)
                     .badge(badge(for: section))
-                    .tag(section)
+                    .tag(SidebarItem.section(section))
+            }
+            if !store.groups.isEmpty {
+                Section("Groups") {
+                    ForEach(store.groups, id: \.self) { group in
+                        Label {
+                            Text(group)
+                        } icon: {
+                            Image(systemName: "folder.fill").foregroundStyle(store.color(ofGroup: group).color)
+                        }
+                        .badge(store.shortcuts.filter { $0.group == group }.count)
+                        .tag(SidebarItem.group(group))
+                        .contextMenu {
+                            Picker("Color", selection: Binding(get: { store.color(ofGroup: group) },
+                                                               set: { store.setColor($0, ofGroup: group) })) {
+                                ForEach(GroupColor.allCases) { Text($0.title).tag($0) }
+                            }
+                        }
+                    }
+                }
             }
         }
         .safeAreaInset(edge: .bottom) { StatusPanel() }
@@ -87,7 +133,7 @@ struct ContentView: View {
     }
 
     private var threeColumns: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columns) {
             sidebar
         } content: {
             Group {
@@ -98,8 +144,8 @@ struct ContentView: View {
                 case .found: FoundList(search: search, selection: $foundSelection)
                 }
             }
-            .navigationTitle(store.section.title)
-            .navigationSubtitle(store.section.subtitle)
+            .navigationTitle(store.section == .mine ? (store.groupFilter ?? store.section.title) : store.section.title)
+            .navigationSubtitle(store.section == .mine ? mineSubtitle : store.section.subtitle)
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
         } detail: {
             detail
@@ -136,6 +182,13 @@ struct ContentView: View {
         }
     }
 
+    /// "8 shortcuts · 7 on"
+    private var mineSubtitle: String {
+        let all = store.shortcuts.filter { store.groupFilter == nil || $0.group == store.groupFilter }
+        let on = all.filter(\.isEnabled).count
+        return "\(all.count) shortcut\(all.count == 1 ? "" : "s") · \(on) on"
+    }
+
     private func badge(for section: AppSection) -> Int {
         switch section {
         case .mine: store.shortcuts.count
@@ -158,8 +211,9 @@ struct MyShortcutsList: View {
     @State private var nameField = ""
 
     private var filtered: [Shortcut] {
-        guard !search.isEmpty else { return store.shortcuts }
-        return store.shortcuts.filter {
+        let shown = store.shortcuts.filter { store.groupFilter == nil || $0.group == store.groupFilter }
+        guard !search.isEmpty else { return shown }
+        return shown.filter {
             $0.name.localizedCaseInsensitiveContains(search)
                 || $0.subtitle.localizedCaseInsensitiveContains(search)
                 || $0.note.localizedCaseInsensitiveContains(search)
@@ -276,19 +330,24 @@ struct ShortcutRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(shortcut.name.isEmpty ? "untitled" : shortcut.name)
                     .font(.system(.body, design: .monospaced).weight(.medium))
-                    .strikethrough(!shortcut.isEnabled)
                 Text(shortcut.note.isEmpty ? shortcut.subtitle : shortcut.note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if validation.isError {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            if !shortcut.isEnabled {
+                Text("Off")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+            } else if validation.isError {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     .help(validation.message ?? "")
             }
         }
-        .opacity(shortcut.isEnabled ? 1 : 0.5)
+        .opacity(shortcut.isEnabled ? 1 : 0.55)
         .padding(.vertical, 3)
     }
 }

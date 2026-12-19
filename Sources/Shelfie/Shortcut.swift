@@ -54,6 +54,8 @@ struct Shortcut: Identifiable, Codable, Hashable {
     var group: String = ""
     /// For `.goToFolder`: cd into it, open it in Finder, or both.
     var folderAction: FolderAction = .terminal
+    /// Whether the Shortcuts app, Spotlight and Siri can pick and run it.
+    var inShortcutsApp: Bool = true
 
     init(id: UUID = UUID(), name: String, kind: ShortcutKind, appPath: String = "", folderPath: String = "",
          command: String = "", note: String = "", isEnabled: Bool = true, defaultToCurrentFolder: Bool = true, group: String = "",
@@ -85,6 +87,7 @@ struct Shortcut: Identifiable, Codable, Hashable {
         defaultToCurrentFolder = (try? c.decode(Bool.self, forKey: .defaultToCurrentFolder)) ?? true
         group = (try? c.decode(String.self, forKey: .group)) ?? ""
         folderAction = (try? c.decode(FolderAction.self, forKey: .folderAction)) ?? .terminal
+        inShortcutsApp = (try? c.decode(Bool.self, forKey: .inShortcutsApp)) ?? true
     }
 
     /// True when both shortcuts would generate the same code.

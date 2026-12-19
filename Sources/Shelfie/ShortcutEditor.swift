@@ -6,7 +6,8 @@ struct ShortcutEditor: View {
     @Environment(\.undoManager) private var undoManager
     let id: Shortcut.ID
     @State private var confirmDelete = false
-    @AppStorage("showInspector") private var showInspector = true
+    @State private var newGroup = ""
+    @State private var askingForGroup = false
 
     private var shortcut: Binding<Shortcut> {
         Binding(
@@ -19,106 +20,157 @@ struct ShortcutEditor: View {
         let s = shortcut.wrappedValue
         let validation = ShellGenerator.validate(s, among: store.shortcuts)
 
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+        Form {
+            Section {
                 header(s)
-
-                Picker("Kind", selection: shortcut.kind) {
-                    ForEach(ShortcutKind.allCases) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-
-                sentence(s)
-
-                switch s.kind {
-                case .openApp: appSection
-                case .goToFolder: folderSection
-                case .command: commandSection
-                }
-
                 if let message = validation.message {
                     Label(message, systemImage: validation.isError ? "xmark.circle.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(validation.isError ? .red : .orange)
                         .font(.callout)
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
+
+            Section("Type") {
+                KindSwitch(kind: shortcut.kind)
+            }
+
+            Section(s.kind == .openApp ? "App" : s.kind == .goToFolder ? "Folder" : "Command") {
+                switch s.kind {
+                case .openApp: appSection
+                case .goToFolder: folderSection
+                case .command: commandSection
+                }
+            }
+
+            Section("Details") {
+                TextField("Name", text: shortcut.name, prompt: Text("name"))
+                    .font(.system(.body, design: .monospaced))
+                TextField("Note", text: shortcut.note, prompt: Text("What it does, shown as a comment"))
+                groupPicker(s)
+                Toggle("Show in Shortcuts app and Spotlight", isOn: shortcut.inShortcutsApp)
+                    .help("Lets the Shortcuts app, Spotlight and Siri run it")
+            }
+
+            Section {
+                HStack(alignment: .top) {
+                    Text(ShellGenerator.function(for: s))
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    CopyButton(text: ShellGenerator.function(for: s)).buttonStyle(.borderless)
+                }
+            } header: {
+                HStack {
+                    Text("Generated code")
+                    Spacer()
+                    codeCheck(validation)
+                }
+            }
+
+            Section {
+                HStack {
+                    Button("Duplicate") { store.duplicate(id) }
+                    Spacer()
+                    Button("Delete…", role: .destructive) { confirmDelete = true }
+                }
+            }
         }
-        .inspector(isPresented: $showInspector) {
-            ShortcutInspector(id: id, confirmDelete: $confirmDelete)
-                .inspectorColumnWidth(min: 240, ideal: 270, max: 340)
-        }
+        .formStyle(.grouped)
         .toolbar {
             ToolbarItem {
                 Button { Runner.run(s, store: store) } label: {
-                    Label("Run", systemImage: "play.fill")
+                    Label("Try in \(TerminalApp.current.title)", systemImage: "play.fill")
+                        .labelStyle(.titleAndIcon)
                 }
                 .help(runHelp(s))
                 .disabled(validation.isError)
             }
-            ToolbarItem {
-                Button { showInspector.toggle() } label: {
-                    Label("Inspector", systemImage: "sidebar.right")
-                }
-                .help(showInspector ? "Hide the inspector" : "Show the inspector")
-            }
         }
         .navigationTitle(s.name.isEmpty ? "Untitled" : s.name)
+        .navigationSubtitle(s.group)
         .confirmationDialog("Delete “\(s.name)”?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { store.delete(id, undoManager: undoManager) }
         }
+        .alert("New Group", isPresented: $askingForGroup) {
+            TextField("Group name", text: $newGroup)
+            Button("Create") { if !newGroup.isEmpty { store.setGroup(newGroup, for: id) } }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
-    /// The tile, the name and the on/off switch, on the group's color.
+    /// The tile, the name, how to type it, and the On switch.
     private func header(_ s: Shortcut) -> some View {
-        let tint = s.group.isEmpty ? s.kind.color : store.color(ofGroup: s.group).color
-        return HStack(alignment: .center, spacing: 14) {
-            ShortcutIcon(shortcut: s, size: 52)
-            VStack(alignment: .leading, spacing: 4) {
-                TextField("Command name", text: shortcut.name, prompt: Text("name"))
-                    .labelsHidden()
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 24, weight: .semibold, design: .monospaced))
-                Text(s.note.isEmpty ? s.subtitle : s.note)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+        HStack(alignment: .center, spacing: 14) {
+            ShortcutIcon(shortcut: s, size: 48)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(s.name.isEmpty ? "untitled" : s.name)
+                    .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                HStack(spacing: 6) {
+                    Text("Usage").foregroundStyle(.secondary)
+                    ForEach(usages(s), id: \.self) { usage in
+                        Text(usage)
+                            .font(.system(.caption, design: .monospaced))
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                }
+                .font(.caption)
             }
             Spacer()
-            Toggle("Enabled", isOn: shortcut.isEnabled)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .help(s.isEnabled ? "Enabled" : "Disabled")
+            HStack(spacing: 8) {
+                Text(s.isEnabled ? "On" : "Off").foregroundStyle(.secondary)
+                Toggle("On", isOn: shortcut.isEnabled)
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+            }
+            .fixedSize()
+            .help(s.isEnabled ? "In your terminal" : "Turned off, not in your terminal")
         }
-        .padding(16)
-        .background(
-            LinearGradient(colors: [tint.opacity(0.28), tint.opacity(0.06)], startPoint: .leading, endPoint: .trailing),
-            in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(tint.opacity(0.35)))
+        .padding(.vertical, 4)
     }
 
-    /// "When I type serve port, run this:", with what you type as chips.
-    private func sentence(_ s: Shortcut) -> some View {
-        HStack(spacing: 8) {
-            Text("When I type")
-            chip(s.name.isEmpty ? "…" : s.name, strong: true)
-            ForEach(Self.arguments(of: s), id: \.self) { chip($0, strong: false) }
-            Text(s.kind == .command ? ", run this:" : s.kind == .goToFolder ? ", go to:" : ", open it in:")
-                .padding(.leading, -6)
+    private func groupPicker(_ s: Shortcut) -> some View {
+        Picker("Group", selection: Binding(
+            get: { s.group },
+            set: { value in
+                if value == Self.newGroupTag { newGroup = ""; askingForGroup = true } else { store.setGroup(value, for: id) }
+            })) {
+            Text("No Group").tag("")
+            ForEach(store.groups, id: \.self) { Text($0).tag($0) }
+            Divider()
+            Text("New Group…").tag(Self.newGroupTag)
         }
-        .font(.title3)
     }
 
-    private func chip(_ text: String, strong: Bool) -> some View {
-        Text(text)
-            .font(.system(.title3, design: .monospaced).weight(strong ? .semibold : .regular))
-            .foregroundStyle(strong ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-            .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(strong ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.12),
-                        in: RoundedRectangle(cornerRadius: 6))
+    private static let newGroupTag = "\u{0}new"
+
+    /// "✓ Checked in zsh, bash and fish", or what's wrong.
+    @ViewBuilder private func codeCheck(_ validation: ValidationResult) -> some View {
+        switch validation {
+        case .ok:
+            let shells = ShellKind.allCases.filter { store.connectedShells.contains($0) }.map(\.title)
+            Label("Checked in \((shells.isEmpty ? ["zsh", "bash"] : shells).formatted(.list(type: .and)))",
+                  systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+                .font(.caption)
+        case .warning:
+            Label("Check the warning above", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange).font(.caption)
+        case .error:
+            Label("Not in your terminal until it's fixed", systemImage: "xmark.circle.fill")
+                .foregroundStyle(.red).font(.caption)
+        }
+    }
+
+    /// How to type it: "vscode", "vscode path/to/file".
+    private func usages(_ s: Shortcut) -> [String] {
+        let name = s.name.isEmpty ? "…" : s.name
+        let args = Self.arguments(of: s)
+        switch s.kind {
+        case .openApp: return s.defaultToCurrentFolder ? [name, "\(name) path/to/file"] : ["\(name) path/to/file"]
+        case .goToFolder: return [name]
+        case .command: return [([name] + args).joined(separator: " ")]
+        }
     }
 
     /// What you type after the name, read from the command. Named by position, because the command
@@ -306,5 +358,31 @@ struct ShortcutEditor: View {
             }
             shortcut.wrappedValue = s
         }
+    }
+}
+
+/// The three kinds as one full width switch, each with its icon.
+struct KindSwitch: View {
+    @Binding var kind: ShortcutKind
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(ShortcutKind.allCases) { k in
+                Button {
+                    kind = k
+                } label: {
+                    Label(k.title, systemImage: k.symbol)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(kind == k ? Color.primary.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(kind == k ? .primary : .secondary)
+                .accessibilityAddTraits(kind == k ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 7))
     }
 }

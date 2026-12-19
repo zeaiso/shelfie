@@ -12,6 +12,8 @@ final class ShortcutStore {
     }
     var selection: Shortcut.ID?
     var section: AppSection = .mine
+    /// The group picked in the sidebar: My Shortcuts then only lists that group.
+    var groupFilter: String?
     /// Shows the sheet that asks what a new shortcut should do.
     var isCreating = false
     var lastError: String?
@@ -176,6 +178,7 @@ final class ShortcutStore {
         if let color = groupColors.removeValue(forKey: old), !name.isEmpty, groupColors[name] == nil {
             groupColors[name] = color
         }
+        if groupFilter == old { groupFilter = name.isEmpty ? nil : name }
         shortcuts = shortcuts.map { s in
             var s = s
             if s.group == old { s.group = name }

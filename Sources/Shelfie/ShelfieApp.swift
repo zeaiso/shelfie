@@ -14,12 +14,13 @@ struct ShelfieApp: App {
         Window("Shelfie", id: "main") {
             ContentView()
                 .environment(store)
-                .frame(minWidth: 900, minHeight: 560)
+                .frame(minWidth: 1000, minHeight: 620)
                 .onAppear {
                     NSApp.activate(ignoringOtherApps: true)
                     UpdateChecker.shared.checkIfDue()
                 }
         }
+        .defaultSize(width: 1280, height: 800)
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(after: .appInfo) {
