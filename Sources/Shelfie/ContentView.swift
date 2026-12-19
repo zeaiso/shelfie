@@ -48,94 +48,6 @@ struct RunButton: View {
     }
 }
 
-/// The toolbar's search field: the macOS search field at a fixed width, without the thick focus ring.
-/// ⌘F jumps into it, Escape clears it.
-struct ToolbarSearchField: NSViewRepresentable {
-    @Binding var text: String
-    let prompt: String
-
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = FindableSearchField()
-        field.delegate = context.coordinator
-        field.sendsSearchStringImmediately = true
-        field.focusRingType = .none
-        field.translatesAutoresizingMaskIntoConstraints = false
-        field.widthAnchor.constraint(equalToConstant: 220).isActive = true
-        return field
-    }
-
-    func updateNSView(_ field: NSSearchField, context: Context) {
-        context.coordinator.text = $text
-        if field.stringValue != text { field.stringValue = text }
-        if field.placeholderString != prompt { field.placeholderString = prompt }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
-
-    final class Coordinator: NSObject, NSSearchFieldDelegate {
-        var text: Binding<String>
-        init(text: Binding<String>) { self.text = text }
-
-        func controlTextDidChange(_ note: Notification) {
-            guard let field = note.object as? NSSearchField else { return }
-            text.wrappedValue = field.stringValue
-            // SwiftUI swaps the toolbar's field for a new one when a search selects another shortcut, and the
-            // keyboard went nowhere. If that happened, hand the keyboard to the new field to keep typing.
-            guard let window = field.window else { return }
-            for delay in [0.05, 0.3] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    guard field.window == nil, let root = window.contentView?.superview,
-                          let next = Self.searchField(in: root), next.currentEditor() == nil else { return }
-                    guard window.makeFirstResponder(next) else { return }
-                    next.currentEditor()?.selectedRange = NSRange(location: (next.stringValue as NSString).length, length: 0)
-                }
-            }
-        }
-
-        private static func searchField(in view: NSView) -> NSSearchField? {
-            if let field = view as? FindableSearchField { return field }
-            for sub in view.subviews { if let field = searchField(in: sub) { return field } }
-            return nil
-        }
-    }
-}
-
-/// A search field that takes ⌘F for its window, like Finder's and Mail's.
-private final class FindableSearchField: NSSearchField {
-    private var monitor: Any?
-    private lazy var height: NSLayoutConstraint = {
-        let c = heightAnchor.constraint(equalToConstant: intrinsicContentSize.height)
-        c.isActive = true
-        return c
-    }()
-
-    // The toolbar lays the field out lower than its own height at first and lets it grow on the first
-    // key press, so the text jumped. Hold it at its real height from the start.
-    override func layout() {
-        let wanted = intrinsicContentSize.height
-        if wanted > 0, height.constant != wanted { height.constant = wanted }
-        super.layout()
-    }
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let monitor { NSEvent.removeMonitor(monitor) }
-        monitor = nil
-        guard window != nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let window = self.window, event.window === window,
-                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-                  event.charactersIgnoringModifiers == "f" else { return event }
-            window.makeFirstResponder(self)
-            return nil
-        }
-    }
-
-    deinit {
-        if let monitor { NSEvent.removeMonitor(monitor) }
-    }
-}
-
 /// What the sidebar can select: a section, or one group of My Shortcuts.
 enum SidebarItem: Hashable {
     case section(AppSection)
@@ -168,7 +80,7 @@ struct ContentView: View {
                     FirstRunView()
                         .navigationTitle(store.section.title)
                         .toolbar {
-                            ToolbarItem {
+                            BoxedItem {
                                 Button { store.startCreating() } label: { Label("New Shortcut", systemImage: "plus") }
                                     .help("New Shortcut (⌘N)")
                             }
@@ -179,7 +91,7 @@ struct ContentView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .navigation) {
+            BoxedItem(placement: .navigation) {
                 Picker("Look", selection: $windowStyle) {
                     Label("Standard", systemImage: "sidebar.left").tag("standard")
                     Label("Terminal", systemImage: "terminal").tag("terminal")
@@ -187,7 +99,7 @@ struct ContentView: View {
                 .pickerStyle(.segmented)
                 .help("Standard, or a terminal style window with a folder tree and tabs")
             }
-            ToolbarItem(placement: .primaryAction) {
+            BoxedItem(placement: .primaryAction) {
                 Button { showScript = true } label: { Label("View Script", systemImage: "doc.text.magnifyingglass") }
                     .help("Show the generated shell script")
             }
@@ -311,11 +223,11 @@ struct ContentView: View {
     @ToolbarContentBuilder private var searchToolbar: some ToolbarContent {
         if #available(macOS 26, *) {
             if store.section == .mine {
-                ToolbarItem { RunButton() }
+                BoxedItem { RunButton() }
             }
             ToolbarSpacer(.flexible)
             ToolbarItem { ToolbarSearchField(text: $search, prompt: "Search \(store.section.title)") }
-                .sharedBackgroundVisibility(.hidden) // it has a frame of its own
+                .sharedBackgroundVisibility(.hidden) // it brings its own box
         } else {
             ToolbarItemGroup {
                 if store.section == .mine { RunButton() }
@@ -392,7 +304,7 @@ struct MyShortcutsList: View {
         .onChange(of: store.groupFilter, initial: true) { keepSelectionVisible() }
         .onChange(of: search) { keepSelectionVisible() }
         .toolbar {
-            ToolbarItem {
+            BoxedItem {
                 Button { store.startCreating() } label: { Label("New Shortcut", systemImage: "plus") }
                     .help("New Shortcut (⌘N)")
             }

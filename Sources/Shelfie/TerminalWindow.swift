@@ -41,7 +41,7 @@ struct TerminalWindow: View {
                     }
                 }
                 .toolbar {
-                    ToolbarItem {
+                    BoxedItem {
                         if let id = store.selection, let s = store.binding(for: id) {
                             Button { Runner.run(s, store: store) } label: {
                                 Label("Run", systemImage: "play.fill").labelStyle(.titleAndIcon)

@@ -442,7 +442,7 @@ struct BasicDetail: View {
         }
         .toolbar {
             if let man = item.manPage, let url = URL(string: "x-man-page://\(man)") {
-                ToolbarItem {
+                BoxedItem {
                     Button("Open Manual") { NSWorkspace.shared.open(url) }
                         .help("Opens the full manual for \(man) in Terminal")
                 }
@@ -639,9 +639,11 @@ struct FoundList: View {
             }
         }
         .toolbar {
-            ToolbarItemGroup {
+            BoxedItem {
                 Button { store.rescan() } label: { Label("Scan Again", systemImage: "arrow.clockwise") }
                     .help("Scan your shell files again")
+            }
+            BoxedItem {
                 Button { store.importAllFound() } label: { Label("Import All", systemImage: "square.and.arrow.down.on.square") }
                     .help("Import everything that isn't in My Shortcuts yet")
                     .disabled(store.found.allSatisfy { store.hasShortcut(named: $0.name) })
