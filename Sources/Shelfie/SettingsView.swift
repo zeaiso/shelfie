@@ -161,9 +161,6 @@ struct MenuBarSettings: View {
         }
         .formStyle(.grouped)
         .fixedSize(horizontal: false, vertical: true)
-        .onChange(of: showInMenuBar) { Prefs.applyDockPolicy(); QuickLaunchHotKey.update() }
-        .onChange(of: quickLaunchHotKey) { QuickLaunchHotKey.update() }
-        .onChange(of: hideDockIcon) { Prefs.applyDockPolicy() }
     }
 }
 

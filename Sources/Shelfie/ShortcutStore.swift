@@ -122,7 +122,13 @@ final class ShortcutStore {
     func add(_ shortcut: Shortcut? = nil) {
         let s = shortcut ?? Shortcut.new(existing: shortcuts)
         shortcuts.append(s)
+        reveal(s)
+    }
+
+    /// Shows a shortcut in My Shortcuts, leaving a group filter it isn't in, so the list shows what the editor shows.
+    func reveal(_ s: Shortcut) {
         section = .mine
+        if let filter = groupFilter, filter != s.group { groupFilter = nil }
         selection = s.id
     }
 
@@ -150,8 +156,7 @@ final class ShortcutStore {
     func restore(_ shortcut: Shortcut, at index: Int, undoManager: UndoManager? = nil) {
         guard binding(for: shortcut.id) == nil else { return }
         shortcuts.insert(shortcut, at: min(index, shortcuts.count))
-        section = .mine
-        selection = shortcut.id
+        reveal(shortcut)
         undoManager?.registerUndo(withTarget: self) { [weak undoManager] store in
             MainActor.assumeIsolated { store.delete(shortcut.id, undoManager: undoManager) }
         }
@@ -175,7 +180,8 @@ final class ShortcutStore {
     func groupNameProblem(_ name: String, renaming old: String? = nil) -> String? {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { return "Give the group a name." }
-        if name != old, groups.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) {
+        // Another group with this name; the group being renamed doesn't count, so "work" → "Work" is fine.
+        if groups.contains(where: { $0 != old && $0.caseInsensitiveCompare(name) == .orderedSame }) {
             return "There's already a group called “\(name)”."
         }
         return nil
@@ -275,7 +281,7 @@ final class ShortcutStore {
         var s = template
         s.id = UUID()
         shortcuts.append(s)
-        if select { section = .mine; selection = s.id }
+        if select { reveal(s) }
         return true
     }
 

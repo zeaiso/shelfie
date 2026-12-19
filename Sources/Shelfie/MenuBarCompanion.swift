@@ -10,6 +10,8 @@ struct MenuBarCompanion: View {
     @AppStorage(Prefs.menuClickRuns) private var clickRuns = true
     @State private var search = ""
     @State private var selected: Shortcut.ID?
+    /// The last move came from the arrow keys: only then the list scrolls to it, not while the pointer moves.
+    @State private var movedByKey = false
     /// An app shortcut whose "open with" list is showing (→ on an app row).
     @State private var openingWith: Shortcut?
     @State private var pick = 0
@@ -70,7 +72,7 @@ struct MenuBarCompanion: View {
                             activate(s)
                         }
                     }
-                if QuickLaunchHotKey.isWanted {
+                if QuickLaunchHotKey.isActive {
                     Text(QuickLaunchHotKey.label)
                         .font(.caption2.weight(.medium))
                         .foregroundStyle(.secondary)
@@ -104,7 +106,7 @@ struct MenuBarCompanion: View {
                     .padding(6)
                 }
                 .onChange(of: selected) { _, id in
-                    if let id { proxy.scrollTo(id) }
+                    if let id, movedByKey { proxy.scrollTo(id) }
                 }
             }
             .frame(height: min(CGFloat(flat.count) * 40 + CGFloat(sections.count) * 24 + 20, 380))
@@ -192,14 +194,15 @@ struct MenuBarCompanion: View {
         .padding(.vertical, 5)
         .background(isSelected ? Color.accentColor : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
-        .onHover { if $0 { selected = s.id } }
+        .onHover { if $0 { movedByKey = false; selected = s.id } }
         .onTapGesture { activate(s) }
         // Drop a folder or file on an app shortcut to open it there.
         .dropDestination(for: URL.self) { urls, _ in
             guard s.kind == .openApp, !urls.isEmpty else { return false }
             dismiss()
-            Runner.open(s, with: urls, store: store)
-            RunNotice.post("“\(urls[0].lastPathComponent)” opened in \(s.appName)")
+            if Runner.open(s, with: urls, store: store) {
+                RunNotice.post("“\(urls[0].lastPathComponent)” opened in \(s.appName)")
+            }
             return true
         }
         .help(s.note.isEmpty ? s.subtitle : s.note)
@@ -315,8 +318,9 @@ struct MenuBarCompanion: View {
             let url = URL(fileURLWithPath: (f.folderPath as NSString).expandingTildeInPath)
             openingWith = nil
             dismiss()
-            Runner.open(app, with: [url], store: store)
-            RunNotice.post("“\(f.name)” opened in \(app.appName)")
+            if Runner.open(app, with: [url], store: store) {
+                RunNotice.post("“\(f.name)” opened in \(app.appName)")
+            }
         case .choose:
             openingWith = nil
             dismiss()
@@ -334,6 +338,7 @@ struct MenuBarCompanion: View {
 
     private func move(_ step: Int, in flat: [Shortcut]) {
         guard !flat.isEmpty else { return }
+        movedByKey = true
         let index = flat.firstIndex { $0.id == selected } ?? -step
         selected = flat[min(max(index + step, 0), flat.count - 1)].id
     }
@@ -345,8 +350,9 @@ struct MenuBarCompanion: View {
     private func run(_ s: Shortcut) {
         guard !ShellGenerator.validate(s, among: store.shortcuts).isError else { NSSound.beep(); return }
         dismiss()
-        Runner.run(s, store: store)
-        RunNotice.post(RunNotice.text(for: s))
+        if Runner.run(s, store: store) {
+            RunNotice.post(RunNotice.text(for: s))
+        }
     }
 
     private func copy(_ s: Shortcut) {

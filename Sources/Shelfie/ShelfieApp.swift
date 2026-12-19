@@ -4,6 +4,8 @@ import SwiftUI
 struct ShelfieApp: App {
     @State private var store = ShortcutStore.shared
     @AppStorage(Prefs.showInMenuBar) private var showInMenuBar = false
+    @AppStorage(Prefs.quickLaunchHotKey) private var quickLaunchHotKey = true
+    @AppStorage(Prefs.hideDockIcon) private var hideDockIcon = false
 
     init() {
         // Needed when launched as a bare binary (swift run). Inside the .app bundle it's harmless.
@@ -62,5 +64,9 @@ struct ShelfieApp: App {
                 .environment(store)
         }
         .menuBarExtraStyle(.window)
+        // Also when the icon is ⌘-dragged out of the menu bar, not only from Settings.
+        .onChange(of: showInMenuBar) { Prefs.applyDockPolicy(); QuickLaunchHotKey.update() }
+        .onChange(of: quickLaunchHotKey) { QuickLaunchHotKey.update() }
+        .onChange(of: hideDockIcon) { Prefs.applyDockPolicy() }
     }
 }

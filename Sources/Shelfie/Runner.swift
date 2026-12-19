@@ -58,13 +58,12 @@ enum TerminalApp: String, CaseIterable, Identifiable {
 enum Runner {
     /// Runs a shortcut the way it makes sense for its kind:
     /// apps just open, folders open in a new terminal window, commands run in a new terminal window.
-    static func run(_ shortcut: Shortcut, store: ShortcutStore) {
+    /// False when it couldn't start (the error is shown); commands run in the terminal can still fail later.
+    @discardableResult
+    static func run(_ shortcut: Shortcut, store: ShortcutStore) -> Bool {
         switch shortcut.kind {
         case .openApp:
-            guard FileManager.default.fileExists(atPath: shortcut.appPath) else {
-                return fail("The app for “\(shortcut.name)” can't be found.", store)
-            }
-            open(shortcut, with: [], store: store)
+            return open(shortcut, with: [], store: store)
 
         case .goToFolder:
             let path = (shortcut.folderPath as NSString).expandingTildeInPath
@@ -72,7 +71,8 @@ enum Runner {
             let app = terminal.url
             if let problem = folderProblem(shortcut, folderExists: FileManager.default.fileExists(atPath: path),
                                            terminal: terminal, terminalFound: app != nil) {
-                return fail(problem, store)
+                fail(problem, store)
+                return false
             }
             let folder = URL(fileURLWithPath: path)
             if shortcut.folderAction != .finder, let app {
@@ -82,6 +82,7 @@ enum Runner {
             if shortcut.folderAction != .terminal {
                 NSWorkspace.shared.open(folder)
             }
+            return true
 
         case .command:
             // Save first so the new window loads the latest version. If a shell is connected and the shell file
@@ -92,20 +93,28 @@ enum Runner {
                 && !ShellGenerator.validate(shortcut, among: store.shortcuts).isError
             let text = usable ? shortcut.name : shortcut.command
             runInTerminal(text, store: store)
+            return true
         }
     }
 
     /// Opens an app shortcut's app, with folders or files if there are any (like `phpstorm ~/Projects/site`).
-    static func open(_ shortcut: Shortcut, with items: [URL], store: ShortcutStore) {
+    @discardableResult
+    static func open(_ shortcut: Shortcut, with items: [URL], store: ShortcutStore) -> Bool {
         let app = URL(fileURLWithPath: shortcut.appPath)
-        guard FileManager.default.fileExists(atPath: shortcut.appPath) else {
-            return fail("The app for “\(shortcut.name)” can't be found.", store)
+        guard !shortcut.appPath.isEmpty, FileManager.default.fileExists(atPath: shortcut.appPath) else {
+            fail("The app for “\(shortcut.name)” can't be found.", store)
+            return false
+        }
+        if let missing = items.first(where: { !FileManager.default.fileExists(atPath: $0.path) }) {
+            fail("“\(missing.lastPathComponent)” doesn't exist.", store)
+            return false
         }
         if items.isEmpty {
             NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
         } else {
             NSWorkspace.shared.open(items, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
         }
+        return true
     }
 
     /// What stops a folder shortcut from running, or nil if nothing does.

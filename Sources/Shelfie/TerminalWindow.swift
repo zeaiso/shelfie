@@ -105,6 +105,7 @@ private enum TreeItem: Hashable {
 
 struct TreeSidebar: View {
     @Environment(ShortcutStore.self) private var store
+    @Environment(\.undoManager) private var undoManager
     @Binding var filter: String
 
     private var selection: Binding<TreeItem?> {
@@ -220,7 +221,7 @@ struct TreeSidebar: View {
             Button(s.isEnabled ? "Disable" : "Enable") { var c = s; c.isEnabled.toggle(); store.update(c) }
             Button("Duplicate") { store.duplicate(s.id) }
             Divider()
-            Button("Delete", role: .destructive) { store.delete(s.id) }
+            Button("Delete", role: .destructive) { store.delete(s.id, undoManager: undoManager) }
         }
     }
 }

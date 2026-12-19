@@ -669,10 +669,7 @@ struct FoundDetail: View {
                     }
                     Spacer()
                     if let existing {
-                        Button("Show in My Shortcuts") {
-                            store.section = .mine
-                            store.selection = existing.id
-                        }
+                        Button("Show in My Shortcuts") { store.reveal(existing) }
                     } else {
                         Button {
                             store.adopt(item.asShortcut(), select: false)

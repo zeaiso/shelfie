@@ -87,6 +87,9 @@ struct TerminalEditor: View {
         }
     }
 
+    /// Installed apps for the app menu, looked up once instead of on every keystroke.
+    private static let apps = AppFinder.installedSuggestions()
+
     /// The lines inside the function: the command itself, or what the app or folder shortcut does.
     @ViewBuilder private func bodyLines(_ s: Shortcut, start: Int) -> some View {
         switch s.kind {
@@ -112,7 +115,7 @@ struct TerminalEditor: View {
                 HStack(spacing: 0) {
                     Text("  open -a ").foregroundStyle(.secondary)
                     Menu {
-                        ForEach(AppFinder.installedSuggestions(), id: \.path) { app in
+                        ForEach(Self.apps, id: \.path) { app in
                             Button(app.name) { shortcut.wrappedValue.appPath = app.path }
                         }
                     } label: {
@@ -199,7 +202,7 @@ private struct TryIt: View {
                 Text("TRY IT").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
                 Spacer()
                 Text(shortcut.kind == .command
-                     ? "Runs here for up to \(Int(Self.limit)) seconds. Nothing is saved."
+                     ? "Really runs it, in your home folder, for up to \(Int(Self.limit)) seconds."
                      : "Opens it like typing it would.")
                     .font(.caption).foregroundStyle(.tertiary)
             }
@@ -233,8 +236,7 @@ private struct TryIt: View {
     private func run() {
         guard !running, !blocked else { return }
         guard shortcut.kind == .command else {
-            Runner.run(shortcut, store: store)
-            output = RunNotice.text(for: shortcut)
+            output = Runner.run(shortcut, store: store) ? RunNotice.text(for: shortcut) : (store.lastError ?? "Couldn't open it.")
             return
         }
         running = true

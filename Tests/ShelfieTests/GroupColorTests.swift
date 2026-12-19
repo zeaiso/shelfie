@@ -86,4 +86,19 @@ final class GroupColorTests: XCTestCase {
         XCTAssertEqual(loaded["Work"]?.rawValue, "#FF8800")
         XCTAssertEqual(loaded["Git"], .orange)
     }
+
+    func testAGroupCanBeRenamedByCaseOnly() {
+        let store = ShortcutStore(inMemory: [Shortcut(name: "a", kind: .command, command: "true", group: "work")])
+        XCTAssertNil(store.groupNameProblem("Work", renaming: "work"))
+        XCTAssertNotNil(store.groupNameProblem("Work"))
+    }
+
+    func testShowingAShortcutLeavesAGroupItIsntIn() {
+        let other = Shortcut(name: "b", kind: .command, command: "true", group: "Home")
+        let store = ShortcutStore(inMemory: [Shortcut(name: "a", kind: .command, command: "true", group: "Work"), other])
+        store.groupFilter = "Work"
+        store.reveal(other)
+        XCTAssertNil(store.groupFilter)
+        XCTAssertEqual(store.selection, other.id)
+    }
 }

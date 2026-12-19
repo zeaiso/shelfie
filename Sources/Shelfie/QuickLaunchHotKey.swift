@@ -15,6 +15,9 @@ enum QuickLaunchHotKey {
     }
 
     /// Turns the hot key on or off to match the settings.
+    /// The keys are really Shelfie's (another app may already own them).
+    static var isActive: Bool { hotKey != nil }
+
     static func update() {
         if isWanted { register() } else { unregister() }
     }
@@ -30,7 +33,9 @@ enum QuickLaunchHotKey {
             handlerInstalled = true
         }
         let id = EventHotKeyID(signature: OSType(0x5348_4C46), id: 1) // "SHLF"
-        RegisterEventHotKey(UInt32(kVK_ANSI_S), UInt32(cmdKey | optionKey), id, GetApplicationEventTarget(), 0, &hotKey)
+        if RegisterEventHotKey(UInt32(kVK_ANSI_S), UInt32(cmdKey | optionKey), id, GetApplicationEventTarget(), 0, &hotKey) != noErr {
+            hotKey = nil
+        }
     }
 
     private static func unregister() {
