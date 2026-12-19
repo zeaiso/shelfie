@@ -285,10 +285,14 @@ enum ShellGenerator {
         process.standardInput = FileHandle.nullDevice
         process.standardError = errPipe
         process.standardOutput = FileHandle.nullDevice
+        // Wait with a semaphore, not waitUntilExit: that keeps the run loop going while it waits,
+        // and views check syntax while they draw, so SwiftUI would be re-entered and stop the app.
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in exited.signal() }
         do { try process.run() } catch { return nil }
         // Read all errors before waiting, so a lot of output can't fill the pipe and hang.
         let data = errPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        exited.wait()
         // Leave the temporary file's path out: "<file>:3: parse error" reads "line 3: parse error",
         // "<file>: line 2: ..." reads "line 2: ...".
         let err = String(decoding: data, as: UTF8.self)

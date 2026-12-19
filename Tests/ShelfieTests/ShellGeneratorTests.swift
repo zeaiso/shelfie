@@ -68,6 +68,15 @@ final class ShellGeneratorTests: XCTestCase {
         }
     }
 
+    /// Views check syntax while they draw. Running the main run loop meanwhile re-enters SwiftUI and stops the app.
+    @MainActor
+    func testSyntaxCheckDoesntRunTheMainRunLoopWhileWaiting() {
+        var ranMeanwhile = false
+        RunLoop.main.perform { ranMeanwhile = true }
+        _ = ShellGenerator.syntaxCheck("echo \(UUID().uuidString)")
+        XCTAssertFalse(ranMeanwhile)
+    }
+
     func testMissingShellIsNotAnError() {
         XCTAssertNil(ShellGenerator.syntaxCheck("if then", shell: "/no/such/shell"))
     }
