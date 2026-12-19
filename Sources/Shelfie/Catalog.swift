@@ -5,6 +5,8 @@ import Foundation
 struct Idea: Identifiable, Hashable {
     var id: String { shortcut.name }
     let category: String
+    /// Where the idea is listed. Usually its category, "From Your Mac" for folders found in the home folder.
+    var topic: String
     let summary: String
     let usage: String
     let requirement: String?
@@ -13,6 +15,7 @@ struct Idea: Identifiable, Hashable {
     init(_ category: String, _ name: String, _ kind: ShortcutKind, _ value: String,
          summary: String, usage: String? = nil, requires: String? = nil) {
         self.category = category
+        self.topic = category
         self.summary = summary
         self.usage = usage ?? name
         self.requirement = requires
@@ -65,11 +68,15 @@ enum Catalog {
         var result = folders.compactMap { folder -> Idea? in
             let name = commandName(for: folder)
             guard !name.isEmpty, seen.insert(name).inserted else { return nil }
-            return Idea("Folders", name, .goToFolder, "~/\(folder)", summary: "Jump into your \(folder) folder")
+            var idea = Idea("Folders", name, .goToFolder, "~/\(folder)", summary: "Jump into your \(folder) folder")
+            idea.topic = Catalog.fromYourMac
+            return idea
         }
         if fm.fileExists(atPath: home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs").path) {
-            result.append(Idea("Folders", "icloud", .goToFolder, "~/Library/Mobile Documents/com~apple~CloudDocs",
-                               summary: "Jump into your iCloud Drive"))
+            var idea = Idea("Folders", "icloud", .goToFolder, "~/Library/Mobile Documents/com~apple~CloudDocs",
+                            summary: "Jump into your iCloud Drive")
+            idea.topic = Catalog.fromYourMac
+            result.append(idea)
         }
         return result
     }
@@ -294,9 +301,28 @@ enum Catalog {
              summary: "Unmute your Mac"),
     ]
 
-    static func categories(of ideas: [Idea]) -> [String] {
+    /// The topic for folders Shelfie found in the home folder.
+    static let fromYourMac = "From Your Mac"
+
+    /// The topics in the order the ideas list them.
+    static func topics(of ideas: [Idea]) -> [String] {
         var seen = Set<String>()
-        return ideas.map(\.category).filter { seen.insert($0).inserted }
+        return ideas.map(\.topic).filter { seen.insert($0).inserted }
+    }
+
+    static func symbol(forTopic topic: String) -> String {
+        switch topic {
+        case fromYourMac: "laptopcomputer"
+        case "Folders": "folder"
+        case "Finder": "macwindow"
+        case "Clipboard": "doc.on.clipboard"
+        case "System": "command"
+        case "Network": "network"
+        case "Git": "arrow.triangle.branch"
+        case "Development": "chevron.left.forwardslash.chevron.right"
+        case "Everyday": "sun.max"
+        default: "lightbulb"
+        }
     }
 
     // MARK: - macOS basics: commands and keys that already exist

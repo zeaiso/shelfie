@@ -37,7 +37,7 @@ struct ContentView: View {
     @Environment(ShortcutStore.self) private var store
     @State private var search = ""
     @State private var showScript = false
-    @State private var ideaSelection: Idea.ID?
+    @State private var ideaTopic: String?
     @State private var basicSelection: Catalog.Basic.ID?
     @State private var foundSelection: FoundShortcut.ID?
 
@@ -93,7 +93,7 @@ struct ContentView: View {
             Group {
                 switch store.section {
                 case .mine: MyShortcutsList(search: search)
-                case .ideas: IdeasList(search: search, selection: $ideaSelection)
+                case .ideas: IdeasList(topic: $ideaTopic)
                 case .basics: BasicsList(search: search, selection: $basicSelection)
                 case .found: FoundList(search: search, selection: $foundSelection)
                 }
@@ -118,12 +118,7 @@ struct ContentView: View {
                                        description: Text("Pick one from the list, press ⌘N, or grab something from Ideas."))
             }
         case .ideas:
-            if let id = ideaSelection, let idea = store.ideas.first(where: { $0.id == id }) {
-                IdeaDetail(idea: idea)
-            } else {
-                ContentUnavailableView("Pick an Idea", systemImage: "lightbulb",
-                                       description: Text("Ready made shortcuts you can add and change."))
-            }
+            IdeaCards(topic: ideaTopic, search: search)
         case .basics:
             if let id = basicSelection, let item = store.allBasics.first(where: { $0.id == id }) {
                 BasicDetail(item: item)

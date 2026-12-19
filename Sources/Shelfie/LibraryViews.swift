@@ -2,118 +2,197 @@ import SwiftUI
 
 // MARK: - Ideas
 
+/// The topics of the ideas. The cards of the chosen topic show on the right.
 struct IdeasList: View {
     @Environment(ShortcutStore.self) private var store
-    let search: String
-    @Binding var selection: Idea.ID?
+    @Binding var topic: String?
 
-    private func ideas(in category: String) -> [Idea] {
-        store.ideas.filter {
-            $0.category == category && (search.isEmpty
-                || $0.shortcut.name.localizedCaseInsensitiveContains(search)
-                || $0.summary.localizedCaseInsensitiveContains(search))
+    var body: some View {
+        let topics = Catalog.topics(of: store.ideas)
+        List(selection: $topic) {
+            // Folders found on this Mac first, on their own, then the ready made topics.
+            Section {
+                ForEach(topics.filter { $0 == Catalog.fromYourMac }, id: \.self, content: row)
+            }
+            Section("Topics") {
+                ForEach(topics.filter { $0 != Catalog.fromYourMac }, id: \.self, content: row)
+            }
+        }
+        .listStyle(.sidebar)
+        .onAppear {
+            store.refreshIdeas()
+            if topic == nil { topic = Catalog.topics(of: store.ideas).first }
         }
     }
 
-    var body: some View {
-        List(selection: $selection) {
-            ForEach(Catalog.categories(of: store.ideas), id: \.self) { category in
-                let items = ideas(in: category)
-                if !items.isEmpty {
-                    Section(category) {
-                        ForEach(items) { idea in
-                            HStack(spacing: 10) {
-                                ShortcutIcon(shortcut: idea.shortcut, size: 26)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(idea.shortcut.name)
-                                        .font(.system(.body, design: .monospaced).weight(.medium))
-                                    Text(idea.summary)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer(minLength: 0)
-                                if store.hasShortcut(named: idea.shortcut.name) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundStyle(.green)
-                                        .help("Already in My Shortcuts")
-                                }
-                            }
-                            .padding(.vertical, 2)
-                            .tag(idea.id)
-                        }
-                    }
-                }
-            }
-        }
-        .onAppear { store.refreshIdeas() }
+    private func row(_ topic: String) -> some View {
+        Label(topic, systemImage: Catalog.symbol(forTopic: topic))
+            .badge(store.ideas.filter { $0.topic == topic }.count)
+            .tag(topic)
     }
 }
 
-struct IdeaDetail: View {
+/// The ideas of one topic as cards, or every match while searching.
+struct IdeaCards: View {
+    @Environment(ShortcutStore.self) private var store
+    let topic: String?
+    let search: String
+
+    private var ideas: [Idea] {
+        if !search.isEmpty {
+            return store.ideas.filter {
+                $0.shortcut.name.localizedCaseInsensitiveContains(search)
+                    || $0.summary.localizedCaseInsensitiveContains(search)
+            }
+        }
+        return store.ideas.filter { $0.topic == topic }
+    }
+
+    private var title: String { search.isEmpty ? (topic ?? "Ideas") : "Results" }
+
+    var body: some View {
+        let ideas = ideas
+        let missing = ideas.filter { !store.hasShortcut(named: $0.shortcut.name) }
+        let added = ideas.count - missing.count
+        VStack(spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title).font(.title3.weight(.semibold))
+                Text("\(ideas.count) idea\(ideas.count == 1 ? "" : "s")" + (added > 0 ? " · \(added) added" : ""))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Add All \(missing.count)") {
+                    for idea in missing { store.adopt(idea.shortcut, select: false) }
+                    store.flash("Added \(missing.count) shortcut\(missing.count == 1 ? "" : "s") to My Shortcuts")
+                }
+                .disabled(missing.isEmpty)
+            }
+            .padding(.horizontal, 20).padding(.vertical, 14)
+            Divider()
+
+            ScrollView {
+                if ideas.isEmpty {
+                    ContentUnavailableView.search(text: search).padding(.top, 60)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 14)], spacing: 14) {
+                        ForEach(ideas) { IdeaCard(idea: $0) }
+                    }
+                    .padding(20)
+                }
+            }
+
+            Divider()
+            Label(footnote, systemImage: "lightbulb")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20).padding(.vertical, 8)
+        }
+    }
+
+    private var footnote: String {
+        let group = search.isEmpty ? ideas.first?.category : nil
+        let lands = group.map { "Added ideas land in the \($0) group." } ?? "Added ideas land in their topic's group."
+        return lands + " Click a card to see its code before you add it."
+    }
+}
+
+private struct IdeaCard: View {
+    @Environment(ShortcutStore.self) private var store
+    let idea: Idea
+    @State private var showCode = false
+    @State private var hovering = false
+
+    var body: some View {
+        let s = idea.shortcut
+        let added = store.shortcuts.first { $0.name == s.name }
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                ShortcutIcon(shortcut: s, size: 26)
+                Text(s.name).font(.system(.body, design: .monospaced).weight(.semibold))
+                Spacer(minLength: 4)
+                if added != nil {
+                    Label("Added", systemImage: "checkmark.circle")
+                        .font(.callout)
+                        .foregroundStyle(.green)
+                } else {
+                    Button("Add") {
+                        store.adopt(s, select: false)
+                        store.flash("Added “\(s.name)” to My Shortcuts")
+                    }
+                    .controlSize(.small)
+                }
+            }
+            Text(idea.summary)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(2, reservesSpace: true)
+            Text("$ \(idea.usage)")
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(.green)
+                .lineLimit(1)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 5))
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10)
+            .stroke(hovering ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor)))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
+        .onHover { hovering = $0 }
+        .onTapGesture { showCode = true }
+        .popover(isPresented: $showCode, arrowEdge: .bottom) { IdeaPreview(idea: idea) }
+        .help("Click to see the code")
+    }
+}
+
+/// What an idea does, shown before it's added.
+struct IdeaPreview: View {
     @Environment(ShortcutStore.self) private var store
     let idea: Idea
 
     var body: some View {
         let s = idea.shortcut
         let added = store.shortcuts.first { $0.name == s.name }
-
-        Form {
-            Section {
-                HStack(spacing: 14) {
-                    ShortcutIcon(shortcut: s, size: 52)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(s.name)
-                            .font(.system(size: 22, weight: .semibold, design: .monospaced))
-                        Text(idea.summary)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let added {
-                        Button("Show in My Shortcuts") {
-                            store.section = .mine
-                            store.selection = added.id
-                        }
-                    } else {
-                        Button {
-                            store.adopt(s, select: false)
-                            store.flash("Added “\(s.name)” to My Shortcuts")
-                        } label: {
-                            Label("Add", systemImage: "plus")
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-                .padding(.vertical, 4)
-            }
-
-            Section("How to use it") {
-                LabeledContent("Type") {
-                    Text(idea.usage).font(.system(.body, design: .monospaced))
-                }
-                LabeledContent("Kind", value: s.kind.title)
-                if let requirement = idea.requirement {
-                    LabeledContent("Needs", value: requirement)
-                }
-                if s.kind == .goToFolder {
-                    let path = (s.folderPath as NSString).expandingTildeInPath
-                    if !FileManager.default.fileExists(atPath: path) {
-                        Label("This folder doesn't exist on your Mac. You can pick another one after adding it.",
-                              systemImage: "info.circle")
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                if added != nil {
-                    Label("Already in My Shortcuts. Changes you make there stay yours.", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                ShortcutIcon(shortcut: s, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(s.name).font(.system(.title3, design: .monospaced).weight(.semibold))
+                    Text(idea.summary).foregroundStyle(.secondary)
                 }
             }
-
-            Section("Code") {
-                CodeBlock(code: s.kind == .command ? s.command : ShellGenerator.function(for: s))
+            LabeledContent("Type") { Text(idea.usage).font(.system(.body, design: .monospaced)) }
+            LabeledContent("Kind", value: s.kind.title)
+            if let requirement = idea.requirement {
+                LabeledContent("Needs", value: requirement)
+            }
+            if s.kind == .goToFolder, !FileManager.default.fileExists(atPath: (s.folderPath as NSString).expandingTildeInPath) {
+                Label("This folder doesn't exist on your Mac. You can pick another one after adding it.",
+                      systemImage: "info.circle")
+                    .foregroundStyle(.secondary)
+            }
+            CodeBlock(code: s.kind == .command ? s.command : ShellGenerator.function(for: s))
+            HStack {
+                Spacer()
+                if let added {
+                    Button("Show in My Shortcuts") {
+                        store.section = .mine
+                        store.selection = added.id
+                    }
+                } else {
+                    Button {
+                        store.adopt(s, select: false)
+                        store.flash("Added “\(s.name)” to My Shortcuts")
+                    } label: {
+                        Label("Add", systemImage: "plus")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
             }
         }
-        .formStyle(.grouped)
+        .padding(16)
+        .frame(width: 420)
     }
 }
 
