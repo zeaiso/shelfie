@@ -79,7 +79,7 @@ final class ShortcutStore {
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.saveNow() }
+            MainActor.assumeIsolated { _ = self?.saveNow() }
         }
     }
 
