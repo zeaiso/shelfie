@@ -3,6 +3,22 @@
 What changed in each version of Shelfie, newest first. Every version is on the
 [releases page](https://github.com/zeaiso/shelfie/releases), and Shelfie tells you when a new one is out.
 
+## 0.3.1
+
+December 24, 2026. Fixes for what a review of the redesign found.
+
+* **Try It** and **Get Output** tell you when the command was killed, and no longer lose its last lines
+* Running from the menu bar only says it worked when your terminal took the command. An app that can't open shows its error
+* The import confirmation counts Windows line breaks as lines, and shows where the app of an app shortcut is
+* **Try It** opens an app shortcut with the files you type, or the current folder, like typing it would
+* **Try It** says what to fix first, and **Run** is off for a shortcut with an error in the Terminal look too
+* After moving a shortcut to another group or deleting it, the editor shows one you can see
+* **Usage** shows every word a command needs, also when it only reads the second one
+* The **New Shortcut** preview follows the current folder switch
+* Idea cards open with the keyboard
+* The welcome screen names the shells that are connected
+* New screenshots on the website
+
 ## 0.3.0
 
 December 24, 2026. The redesign, built from Figma designs by [Tringin](https://github.com/Tringin).

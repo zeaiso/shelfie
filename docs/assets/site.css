@@ -183,7 +183,7 @@ code { font: 0.86em var(--mono); background: rgba(111, 88, 73, 0.12); padding: 0
 .tour-tabs button[aria-selected="true"] small { grid-template-rows: 1fr; margin-top: 6px; }
 .tour-tabs button:hover b { color: var(--roast); }
 .tour-tabs button:focus-visible { outline: 2px solid var(--caramel); outline-offset: 2px; border-radius: 3px; }
-.tour-stage { position: relative; aspect-ratio: 905 / 620; border-radius: 6px; background: linear-gradient(160deg, #f6ebce, #efe0c1); padding: 5%; }
+.tour-stage { position: relative; aspect-ratio: 1180 / 740; border-radius: 6px; background: linear-gradient(160deg, #f6ebce, #efe0c1); padding: 5%; }
 .tour-stage img { position: absolute; inset: 5%; width: 90%; height: auto; border-radius: 16px; box-shadow: 0 30px 60px rgba(59, 44, 35, 0.28); opacity: 0; transition: opacity 0.35s ease; }
 .tour-stage img.on { opacity: 1; }
 

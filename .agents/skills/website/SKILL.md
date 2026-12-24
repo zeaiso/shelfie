@@ -62,6 +62,17 @@ so say so and ask the owner to scroll through.
 
 ## Screenshots of the app
 
-The owner takes them (the app can't capture itself). Process: trim and round the corners, save to
-`docs/assets/screens/` with a plain name. Never use one that shows other apps' names (for example an app
-picker showing a specific IDE). Retina screenshots would be sharper; current ones are about 900px wide.
+Taken on the built-in Retina display with demo shortcuts, never the owner's real list (it names specific editors).
+
+1. Make a throwaway home with a `Library/Application Support/Shelfie/shortcuts.json` and a small `.zshrc`, and start
+   the built app in it: `CFFIXED_USER_HOME=<home> build/Shelfie.app/Contents/MacOS/Shelfie`.
+2. Settings are NOT redirected by `CFFIXED_USER_HOME`: the demo app reads and writes the owner's real ones
+   (`defaults read io.github.zeaiso.shelfie`). Note `groups`, `groupColors`, `showInMenuBar` and `windowStyle`
+   before, pass demo values as launch arguments (`-groups "(Folders, Git)" -groupColors "<7b7d>" -windowStyle terminal`),
+   and write the owner's values back when done.
+3. Move the window to the built-in display and size it 1180 by 740 with System Events, click through the app
+   with computer use, and capture each screen with `screencapture -x -o -l <window id>`. That gives 2360 by 1480
+   with transparent corners, sheets included. Terminal needs the Screen Recording and Accessibility permissions.
+4. Save to `docs/assets/screens/` with a plain name. Never use one that shows other apps' names (for example an app
+   picker showing a specific IDE) or a path of the throwaway home (the View Script sheet shows one).
+5. Don't run Try It for shortcuts that change things or show the owner's IP address.
