@@ -1,6 +1,6 @@
 cask "shelfie" do
-  version "0.3.0"
-  sha256 "9c6284df22c6dc722261c03b779ee4ed19acbb7dc9f27945c9d5075d97e95c72"
+  version "0.3.1"
+  sha256 "dfd704a690a499df587a08db6a1140d83bb4b37820e72cf80d1a5bfe5e760cf0"
 
   url "https://github.com/zeaiso/shelfie/releases/download/v#{version}/Shelfie-#{version}.zip"
   name "Shelfie"
