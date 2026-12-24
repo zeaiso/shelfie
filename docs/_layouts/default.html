@@ -46,7 +46,7 @@
   <aside class="doc-side">
     <nav class="doc-nav" aria-label="Docs">
       <p class="doc-nav-title">Docs</p>
-      {% assign pages_nav = "getting-started|Getting started,the-app|The app,shortcuts-app|Shortcuts and AI,shortcut-types|Shortcut types,how-it-works|How it works,linux|On Linux,faq|FAQ,development|Contributing" | split: "," %}
+      {% assign pages_nav = "getting-started|Getting started,the-app|The app,shortcuts-app|Shortcuts and AI,shortcut-types|Shortcut types,how-it-works|How it works,linux|On Linux,faq|FAQ,development|Contributing,changelog|Changelog" | split: "," %}
       {% for item in pages_nav %}{% assign parts = item | split: "|" %}{% assign target = '/' | append: parts[0] | append: '/' %}<a href="{{ target | relative_url }}"{% if page.url == target %} aria-current="page"{% endif %}>{{ parts[1] }}</a>
       {% endfor %}
     </nav>
@@ -80,6 +80,7 @@
         <a href="https://github.com/zeaiso/shelfie/releases/latest">Download</a>
         <a href="https://github.com/zeaiso/shelfie">GitHub</a>
         <a href="{{ '/development/' | relative_url }}">Contributing</a>
+        <a href="{{ '/changelog/' | relative_url }}">Changelog</a>
       </div>
     </details>
   </div>

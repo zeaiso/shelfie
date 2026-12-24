@@ -15,3 +15,4 @@ see all of them at a glance and never wonder again how you set one up.
 6. [On Linux](linux.md): take your shortcuts from your work Mac to your Linux machine
 7. [FAQ](faq.md): reloading, updating, uninstalling, troubleshooting
 8. [Contributing](development.md): build from source and help out
+9. [Changelog](changelog.md): what changed in each version

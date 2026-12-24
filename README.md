@@ -73,6 +73,7 @@ Rather build it yourself? See [Getting started](docs/getting-started.md#build-it
 * [On Linux](docs/linux.md)
 * [FAQ](docs/faq.md)
 * [Contributing](docs/development.md)
+* [Changelog](docs/changelog.md)
 
 ## License
 

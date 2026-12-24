@@ -16,8 +16,9 @@ description: Write or edit Shelfie's README, the doc pages in docs/*.md, website
 * Don't add a section that defends or justifies the project ("why not dotfiles?"). The owner decided
   against it. The intro story about forgetting shortcuts is enough.
 * Don't claim nothing like Shelfie exists. Similar alias apps exist. If comparing, say what you checked.
-* No changelog file and no issue templates: the owner removed them on purpose. Release notes live on
-  the GitHub release.
+* The changelog is `docs/changelog.md` (also a page on the website). Every release gets an entry at the top,
+  the same text as the GitHub release notes without the Install part. No issue templates: the owner removed
+  them on purpose.
 * Never include private details (Apple ID email, Team ID).
 
 ## Voice
