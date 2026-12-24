@@ -33,51 +33,160 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
+/// Runs the selected shortcut. Always there, greyed out without a selection.
+struct RunButton: View {
+    @Environment(ShortcutStore.self) private var store
+
+    var body: some View {
+        let s = store.selection.flatMap { store.binding(for: $0) }
+        Button { if let s { Runner.run(s, store: store) } } label: {
+            Label(s.map(ShortcutEditor.runTitle) ?? "Try in \(TerminalApp.current.title)", systemImage: "play.fill")
+                .labelStyle(.titleAndIcon)
+        }
+        .help(s.map(ShortcutEditor.runHelp) ?? "Select a shortcut to run it")
+        .disabled(s == nil || ShellGenerator.validate(s!, among: store.shortcuts).isError)
+    }
+}
+
+/// What the sidebar can select: a section, or one group of My Shortcuts.
+enum SidebarItem: Hashable {
+    case section(AppSection)
+    case group(String)
+}
+
 struct ContentView: View {
     @Environment(ShortcutStore.self) private var store
+    @State private var columns = NavigationSplitViewVisibility.all
     @State private var search = ""
     @State private var showScript = false
-    @State private var ideaSelection: Idea.ID?
+    @State private var ideaTopic: String?
     @State private var basicSelection: Catalog.Basic.ID?
     @State private var foundSelection: FoundShortcut.ID?
+    /// "standard" or "terminal": the whole window's look.
+    @AppStorage("windowStyle") private var windowStyle = "standard"
+
+    /// My Shortcuts is empty: one welcome screen instead of an empty list next to an empty editor.
+    private var isFirstRun: Bool { store.section == .mine && store.shortcuts.isEmpty }
 
     var body: some View {
         @Bindable var store = store
-        NavigationSplitView {
-            List(selection: Binding(get: { store.section }, set: { if let s = $0 { store.section = s } })) {
-                ForEach(AppSection.allCases) { section in
-                    Label(section.title, systemImage: section.symbol)
-                        .badge(badge(for: section))
-                        .tag(section)
+        Group {
+            if windowStyle == "terminal" {
+                TerminalWindow()
+            } else if isFirstRun {
+                NavigationSplitView(columnVisibility: $columns) {
+                    sidebar
+                } detail: {
+                    FirstRunView()
+                        .navigationTitle(store.section.title)
+                        .toolbar {
+                            BoxedItem {
+                                Button { store.startCreating() } label: { Label("New Shortcut", systemImage: "plus") }
+                                    .help("New Shortcut (⌘N)")
+                            }
+                        }
                 }
+            } else {
+                threeColumns
             }
-            .safeAreaInset(edge: .bottom) { StatusPanel() }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
-        } content: {
-            Group {
-                switch store.section {
-                case .mine: MyShortcutsList(search: search)
-                case .ideas: IdeasList(search: search, selection: $ideaSelection)
-                case .basics: BasicsList(search: search, selection: $basicSelection)
-                case .found: FoundList(search: search, selection: $foundSelection)
-                }
-            }
-            .navigationTitle(store.section.title)
-            .navigationSubtitle(store.section.subtitle)
-            .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
-        } detail: {
-            detail
         }
-        .searchable(text: $search, placement: .toolbar, prompt: "Search \(store.section.title)")
-        .onChange(of: store.section) { search = "" }
         .toolbar {
-            ToolbarItem(placement: .primaryAction) {
+            BoxedItem(placement: .navigation, box: false) {
+                BoxPicker(selection: $windowStyle, options: [
+                    .init(value: "standard", title: "Standard", symbol: "sidebar.left"),
+                    .init(value: "terminal", title: "Terminal", symbol: "terminal"),
+                ], height: ToolbarBoxStyle.height)
+                .labelStyle(.iconOnly)
+                .help("Standard, or a terminal style window with a folder tree and tabs")
+            }
+            BoxedItem(placement: .primaryAction) {
                 Button { showScript = true } label: { Label("View Script", systemImage: "doc.text.magnifyingglass") }
                     .help("Show the generated shell script")
             }
         }
+        .onChange(of: store.groups) { _, groups in
+            // The picked group is gone (its last shortcut moved or was deleted): show everything again.
+            if let group = store.groupFilter, !groups.contains(group) { store.groupFilter = nil }
+        }
+        .sheet(item: $store.groupSheet) { request in
+            GroupSheet(editing: request.editing) { name in
+                if let id = request.moving { store.setGroup(name, for: id) }
+            }
+            .environment(store)
+        }
+        .confirmationDialog("Delete the group “\(store.deletingGroup ?? "")”?",
+                            isPresented: Binding(get: { store.deletingGroup != nil }, set: { if !$0 { store.deletingGroup = nil } })) {
+            Button("Delete Group", role: .destructive) { if let g = store.deletingGroup { store.deleteGroup(g) } }
+        } message: {
+            Text("Its shortcuts stay, without a group.")
+        }
         .sheet(isPresented: $showScript) { ScriptPreview() }
         .sheet(isPresented: $store.isCreating) { NewShortcutSheet().environment(store) }
+    }
+
+    private var sidebarSelection: Binding<SidebarItem?> {
+        Binding(
+            get: {
+                if store.section == .mine, let group = store.groupFilter { return .group(group) }
+                return .section(store.section)
+            },
+            set: { item in
+                switch item {
+                case .section(let section): store.groupFilter = nil; store.section = section
+                case .group(let group): store.groupFilter = group; store.section = .mine
+                case nil: break
+                }
+            }
+        )
+    }
+
+    private var sidebar: some View {
+        List(selection: sidebarSelection) {
+            ForEach(AppSection.allCases) { section in
+                Label(section.title, systemImage: section.symbol)
+                    .badge(badge(for: section))
+                    .tag(SidebarItem.section(section))
+            }
+            Section {
+                ForEach(store.groups, id: \.self) { group in
+                    Label {
+                        Text(group)
+                    } icon: {
+                        Image(systemName: "folder.fill").foregroundStyle(store.color(ofGroup: group).color)
+                    }
+                    .badge(store.shortcuts.filter { $0.group == group }.count)
+                    .tag(SidebarItem.group(group))
+                    .contextMenu { GroupMenu(group: group) }
+                }
+                .onMove { store.moveGroups(from: $0, to: $1) }
+            } header: {
+                GroupsHeader()
+            }
+        }
+        .safeAreaInset(edge: .bottom) { StatusPanel() }
+        .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 280)
+    }
+
+    private var threeColumns: some View {
+        NavigationSplitView(columnVisibility: $columns) {
+            sidebar
+        } content: {
+            Group {
+                switch store.section {
+                case .mine: MyShortcutsList(search: search)
+                case .ideas: IdeasList(topic: $ideaTopic)
+                case .basics: BasicsList(search: search, selection: $basicSelection)
+                case .found: FoundList(search: search, selection: $foundSelection)
+                }
+            }
+            .navigationTitle(store.section == .mine ? (store.groupFilter ?? store.section.title) : store.section.title)
+            .navigationSubtitle(store.section == .mine ? mineSubtitle : store.section.subtitle)
+            .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
+        } detail: {
+            detail
+                .toolbar { searchToolbar }
+        }
+        .onChange(of: store.section) { search = "" }
     }
 
     @ViewBuilder private var detail: some View {
@@ -90,12 +199,7 @@ struct ContentView: View {
                                        description: Text("Pick one from the list, press ⌘N, or grab something from Ideas."))
             }
         case .ideas:
-            if let id = ideaSelection, let idea = store.ideas.first(where: { $0.id == id }) {
-                IdeaDetail(idea: idea)
-            } else {
-                ContentUnavailableView("Pick an Idea", systemImage: "lightbulb",
-                                       description: Text("Ready made shortcuts you can add and change."))
-            }
+            IdeaCards(topic: ideaTopic, search: search)
         case .basics:
             if let id = basicSelection, let item = store.allBasics.first(where: { $0.id == id }) {
                 BasicDetail(item: item)
@@ -111,6 +215,33 @@ struct ContentView: View {
                                        description: Text("Aliases and functions found in your shell files. Import them to manage them here."))
             }
         }
+    }
+
+    /// The run button, a space, and search at the right edge, like the system search used to sit. The system
+    /// search field (.searchable) folded into a button whenever the toolbar was short of space for a moment,
+    /// and the run button used to leave with the selection, so the search field moved.
+    @ToolbarContentBuilder private var searchToolbar: some ToolbarContent {
+        if #available(macOS 26, *) {
+            if store.section == .mine {
+                BoxedItem { RunButton() }
+            }
+            ToolbarSpacer(.flexible)
+            ToolbarItem { ToolbarSearchField(text: $search, prompt: "Search \(store.section.title)") }
+                .sharedBackgroundVisibility(.hidden) // it brings its own box
+        } else {
+            ToolbarItemGroup {
+                if store.section == .mine { RunButton() }
+                Spacer()
+                ToolbarSearchField(text: $search, prompt: "Search \(store.section.title)")
+            }
+        }
+    }
+
+    /// "8 shortcuts · 7 on"
+    private var mineSubtitle: String {
+        let all = store.shortcuts.filter { store.groupFilter == nil || $0.group == store.groupFilter }
+        let on = all.filter(\.isEnabled).count
+        return "\(all.count) shortcut\(all.count == 1 ? "" : "s") · \(on) on"
     }
 
     private func badge(for section: AppSection) -> Int {
@@ -130,19 +261,23 @@ struct MyShortcutsList: View {
     @Environment(\.undoManager) private var undoManager
     let search: String
 
-    @State private var renamingGroup: String?
-    @State private var newGroupFor: Shortcut.ID?
-    @State private var nameField = ""
 
     private var filtered: [Shortcut] {
-        guard !search.isEmpty else { return store.shortcuts }
-        return store.shortcuts.filter {
+        let shown = store.shortcuts.filter { store.groupFilter == nil || $0.group == store.groupFilter }
+        guard !search.isEmpty else { return shown }
+        return shown.filter {
             $0.name.localizedCaseInsensitiveContains(search)
                 || $0.subtitle.localizedCaseInsensitiveContains(search)
                 || $0.note.localizedCaseInsensitiveContains(search)
                 || $0.command.localizedCaseInsensitiveContains(search)
                 || $0.group.localizedCaseInsensitiveContains(search)
         }
+    }
+
+    private func keepSelectionVisible() {
+        let ids = filtered.map(\.id)
+        if let id = store.selection, ids.contains(id) { return }
+        store.selection = ids.first
     }
 
     var body: some View {
@@ -165,34 +300,26 @@ struct MyShortcutsList: View {
             }
         }
         .onDeleteCommand { if let id = store.selection { store.delete(id, undoManager: undoManager) } }
-        .overlay {
-            if store.shortcuts.isEmpty {
-                ContentUnavailableView {
-                    Label("No Shortcuts Yet", systemImage: "command")
-                } description: {
-                    Text("Press ⌘N to make one, or add some from Ideas.")
-                } actions: {
-                    Button("Browse Ideas") { store.section = .ideas }
-                }
-            }
-        }
+        // Keep the editor on something you can see: picking a group or searching selects its first shortcut.
+        .onChange(of: store.groupFilter, initial: true) { keepSelectionVisible() }
+        .onChange(of: search) { keepSelectionVisible() }
         .toolbar {
-            ToolbarItem {
+            BoxedItem {
                 Button { store.startCreating() } label: { Label("New Shortcut", systemImage: "plus") }
                     .help("New Shortcut (⌘N)")
             }
         }
-        .alert("Rename Group", isPresented: Binding(get: { renamingGroup != nil }, set: { if !$0 { renamingGroup = nil } })) {
-            TextField("Group name", text: $nameField)
-            Button("Rename") { if let old = renamingGroup { store.renameGroup(old, to: nameField) } }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("New Group", isPresented: Binding(get: { newGroupFor != nil }, set: { if !$0 { newGroupFor = nil } })) {
-            TextField("Group name", text: $nameField)
-            Button("Create") { if let id = newGroupFor, !nameField.isEmpty { store.setGroup(nameField, for: id) } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Groups keep your shortcuts tidy here and in the menu bar.")
+        .overlay {
+            // A group you made that has nothing in it yet.
+            if let group = store.groupFilter, list.isEmpty, search.isEmpty {
+                ContentUnavailableView {
+                    Label("Nothing in \(group) yet", systemImage: "folder")
+                } description: {
+                    Text("Make a shortcut here, or right-click one and choose Move to Group.")
+                } actions: {
+                    Button("New Shortcut in \(group)") { store.startCreating() }
+                }
+            }
         }
     }
 
@@ -206,16 +333,18 @@ struct MyShortcutsList: View {
     }
 
     private func header(_ group: String) -> some View {
-        HStack {
+        HStack(spacing: 6) {
+            // The group's name in its color, so the list matches the tiles below it.
             Text(group.isEmpty ? "No Group" : group)
+                .foregroundStyle(group.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(store.color(ofGroup: group).color))
             Spacer()
+            Text("\(store.shortcuts.filter { $0.group == group }.count)")
+                .monospacedDigit()
+                .foregroundStyle(.tertiary)
         }
         .contentShape(Rectangle())
         .contextMenu {
-            if !group.isEmpty {
-                Button("Rename Group…") { nameField = group; renamingGroup = group }
-                Button("Remove Group") { store.ungroup(group) }
-            }
+            if !group.isEmpty { GroupMenu(group: group) }
         }
     }
 
@@ -224,10 +353,14 @@ struct MyShortcutsList: View {
         Divider()
         Menu("Move to Group") {
             ForEach(store.groups.filter { $0 != shortcut.group }, id: \.self) { group in
-                Button(group) { store.setGroup(group, for: shortcut.id) }
+                Button {
+                    store.setGroup(group, for: shortcut.id)
+                } label: {
+                    Label { Text(group) } icon: { Image(nsImage: store.color(ofGroup: group).dot) }
+                }
             }
             if !store.groups.filter({ $0 != shortcut.group }).isEmpty { Divider() }
-            Button("New Group…") { nameField = ""; newGroupFor = shortcut.id }
+            Button("New Group…") { store.groupSheet = GroupSheetRequest(moving: shortcut.id) }
             if !shortcut.group.isEmpty {
                 Button("Remove from Group") { store.setGroup("", for: shortcut.id) }
             }
@@ -238,6 +371,59 @@ struct MyShortcutsList: View {
         }
         Divider()
         Button("Delete", role: .destructive) { store.delete(shortcut.id, undoManager: undoManager) }
+    }
+}
+
+/// "Groups" over the sidebar's groups, with a small + lined up with the counts below it.
+struct GroupsHeader: View {
+    @Environment(ShortcutStore.self) private var store
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 4) {
+            Text("Groups")
+            Spacer()
+            Button {
+                store.groupSheet = GroupSheetRequest()
+            } label: {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(hovering ? .primary : .secondary)
+                    .frame(width: 20, height: 18)
+                    .background(hovering ? Color.primary.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: Corner.small))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .onHover { hovering = $0 }
+            .help("New Group (⇧⌘N)")
+            .accessibilityLabel("New Group")
+        }
+        // Lines the + up with the counts in the rows below.
+        .padding(.trailing, 9)
+        .contextMenu { Button("New Group…") { store.groupSheet = GroupSheetRequest() } }
+    }
+}
+
+/// What a group's right-click menu offers, in the sidebar and in the list.
+struct GroupMenu: View {
+    @Environment(ShortcutStore.self) private var store
+    let group: String
+
+    var body: some View {
+        Button("Edit Group…") { store.groupSheet = GroupSheetRequest(editing: group) }
+        Menu("Color") {
+            ForEach(GroupColor.allCases) { color in
+                Button {
+                    store.setColor(color, ofGroup: group)
+                } label: {
+                    Label { Text(color.title) } icon: { Image(nsImage: color.dot) }
+                }
+            }
+            Divider()
+            Button("Custom…") { store.groupSheet = GroupSheetRequest(editing: group) }
+        }
+        Divider()
+        Button("Delete Group…") { store.deletingGroup = group }
     }
 }
 
@@ -252,24 +438,30 @@ struct ShortcutRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(shortcut.name.isEmpty ? "untitled" : shortcut.name)
                     .font(.system(.body, design: .monospaced).weight(.medium))
-                    .strikethrough(!shortcut.isEnabled)
                 Text(shortcut.note.isEmpty ? shortcut.subtitle : shortcut.note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            if validation.isError {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            if !shortcut.isEnabled {
+                Text("Off")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: Corner.small))
+            } else if validation.isError {
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                     .help(validation.message ?? "")
             }
         }
-        .opacity(shortcut.isEnabled ? 1 : 0.5)
+        .opacity(shortcut.isEnabled ? 1 : 0.55)
         .padding(.vertical, 3)
     }
 }
 
 struct ShortcutIcon: View {
+    @Environment(ShortcutStore.self) private var store
     let shortcut: Shortcut
     var size: CGFloat = 32
 
@@ -287,12 +479,9 @@ struct ShortcutIcon: View {
         .frame(width: size, height: size)
     }
 
+    /// The group's color, so a group's shortcuts look alike. Without a group, the kind's color.
     private var color: Color {
-        switch shortcut.kind {
-        case .openApp: .blue
-        case .goToFolder: .orange
-        case .command: .gray
-        }
+        shortcut.group.isEmpty ? shortcut.kind.color : store.color(ofGroup: shortcut.group).color
     }
 }
 
@@ -409,12 +598,10 @@ struct ScriptPreview: View {
                         .textSelection(.enabled)
                 }
                 Spacer()
-                Picker("Shell", selection: $fish) {
-                    Text("zsh and bash").tag(false)
-                    Text("fish").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                BoxPicker(selection: $fish, options: [
+                    .init(value: false, title: "zsh and bash"),
+                    .init(value: true, title: "fish"),
+                ])
                 .fixedSize()
             }
             ScrollView([.vertical, .horizontal]) {
@@ -425,8 +612,8 @@ struct ScriptPreview: View {
                     .padding(12)
             }
             .background(Color(nsColor: .textBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(.separator))
+            .clipShape(RoundedRectangle(cornerRadius: Corner.radius))
+            .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(.separator))
             HStack {
                 Button("Reveal in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([url])
@@ -481,7 +668,7 @@ struct CodeBlock: View {
             }
         }
         .padding(10)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator.opacity(0.6)))
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: Corner.radius))
+        .overlay(RoundedRectangle(cornerRadius: Corner.radius).stroke(.separator.opacity(0.6)))
     }
 }

@@ -4,22 +4,27 @@ import SwiftUI
 struct ShelfieApp: App {
     @State private var store = ShortcutStore.shared
     @AppStorage(Prefs.showInMenuBar) private var showInMenuBar = false
+    @AppStorage(Prefs.quickLaunchHotKey) private var quickLaunchHotKey = true
+    @AppStorage(Prefs.hideDockIcon) private var hideDockIcon = false
 
     init() {
         // Needed when launched as a bare binary (swift run). Inside the .app bundle it's harmless.
         Prefs.applyDockPolicy()
+        QuickLaunchHotKey.update()
     }
 
     var body: some Scene {
         Window("Shelfie", id: "main") {
             ContentView()
                 .environment(store)
-                .frame(minWidth: 900, minHeight: 560)
+                .buttonBorderShape(.roundedRectangle(radius: Corner.radius))
+                .frame(minWidth: 1000, minHeight: 620)
                 .onAppear {
                     NSApp.activate(ignoringOtherApps: true)
                     UpdateChecker.shared.checkIfDue()
                 }
         }
+        .defaultSize(width: 1280, height: 800)
         .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(after: .appInfo) {
@@ -28,6 +33,8 @@ struct ShelfieApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("New Shortcut…") { store.startCreating() }
                     .keyboardShortcut("n")
+                Button("New Group…") { store.section = .mine; store.groupSheet = GroupSheetRequest() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Duplicate Shortcut") {
                     if let id = store.selection { store.duplicate(id) }
                 }
@@ -51,69 +58,18 @@ struct ShelfieApp: App {
         Settings {
             SettingsView()
                 .environment(store)
+                .buttonBorderShape(.roundedRectangle(radius: Corner.radius))
         }
 
         MenuBarExtra("Shelfie", systemImage: "terminal", isInserted: $showInMenuBar) {
-            MenuBarContent()
+            MenuBarCompanion()
                 .environment(store)
+                .buttonBorderShape(.roundedRectangle(radius: Corner.radius))
         }
-    }
-}
-
-struct MenuBarContent: View {
-    @Environment(ShortcutStore.self) private var store
-    @Environment(\.openWindow) private var openWindow
-    @AppStorage(Prefs.menuClickRuns) private var clickRuns = true
-
-    var body: some View {
-        let enabled = store.shortcuts.filter(\.isEnabled)
-        if enabled.isEmpty {
-            Text("No shortcuts yet")
-        } else {
-            Text(clickRuns ? "Click to run" : "Click to copy")
-            ForEach(enabled.filter { $0.group.isEmpty }) { item($0) }
-            ForEach(store.groups, id: \.self) { group in
-                let items = enabled.filter { $0.group == group }
-                if !items.isEmpty {
-                    Menu(group) {
-                        ForEach(items) { item($0) }
-                    }
-                }
-            }
-        }
-        Divider()
-        Button("Open Shelfie…") { show() }
-            .keyboardShortcut("o")
-        Button("New Shortcut…") {
-            show()
-            store.startCreating()
-        }
-        SettingsLink { Text("Settings…") }
-            .keyboardShortcut(",")
-        Divider()
-        Button("Quit") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
-    }
-
-    private func item(_ s: Shortcut) -> some View {
-        Button {
-            if clickRuns {
-                Runner.run(s, store: store)
-            } else {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(s.name, forType: .string)
-            }
-        } label: {
-            Label {
-                Text("\(s.name)   \(Text(s.note.isEmpty ? s.subtitle : s.note).foregroundStyle(.secondary))")
-            } icon: {
-                Image(systemName: s.kind.symbol)
-            }
-        }
-    }
-
-    private func show() {
-        openWindow(id: "main")
-        NSApp.activate(ignoringOtherApps: true)
+        .menuBarExtraStyle(.window)
+        // Also when the icon is ⌘-dragged out of the menu bar, not only from Settings.
+        .onChange(of: showInMenuBar) { Prefs.applyDockPolicy(); QuickLaunchHotKey.update() }
+        .onChange(of: quickLaunchHotKey) { QuickLaunchHotKey.update() }
+        .onChange(of: hideDockIcon) { Prefs.applyDockPolicy() }
     }
 }

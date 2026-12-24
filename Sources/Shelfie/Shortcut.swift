@@ -54,6 +54,8 @@ struct Shortcut: Identifiable, Codable, Hashable {
     var group: String = ""
     /// For `.goToFolder`: cd into it, open it in Finder, or both.
     var folderAction: FolderAction = .terminal
+    /// Whether the Shortcuts app, Spotlight and Siri can pick and run it.
+    var inShortcutsApp: Bool = true
 
     init(id: UUID = UUID(), name: String, kind: ShortcutKind, appPath: String = "", folderPath: String = "",
          command: String = "", note: String = "", isEnabled: Bool = true, defaultToCurrentFolder: Bool = true, group: String = "",
@@ -85,6 +87,7 @@ struct Shortcut: Identifiable, Codable, Hashable {
         defaultToCurrentFolder = (try? c.decode(Bool.self, forKey: .defaultToCurrentFolder)) ?? true
         group = (try? c.decode(String.self, forKey: .group)) ?? ""
         folderAction = (try? c.decode(FolderAction.self, forKey: .folderAction)) ?? .terminal
+        inShortcutsApp = (try? c.decode(Bool.self, forKey: .inShortcutsApp)) ?? true
     }
 
     /// True when both shortcuts would generate the same code.
@@ -126,8 +129,13 @@ struct ImportPlan {
     var skipped = 0
     /// Names that would replace a command installed on this Mac.
     var overrides: [String] = []
+    /// Names of shortcuts that won't work after the import, with the reason.
+    var problems: [String] = []
+    /// How many shortcuts the confirmation can show in full. The rest come in turned off.
+    let limit: Int
 
-    init(incoming: [Shortcut], existing: [Shortcut]) {
+    init(incoming: [Shortcut], existing: [Shortcut], limit: Int = 12) {
+        self.limit = limit
         var all = existing
         var names = Set(existing.map(\.name))
         for var s in incoming {
@@ -141,23 +149,51 @@ struct ImportPlan {
                 while names.contains("\(s.name)\(n)") { n += 1 }
                 s.name = "\(s.name)\(n)"
             }
+            // Only what the confirmation shows in full goes live right away. A command with more lines
+            // than the one shown, or a shortcut past the list's end, comes in turned off.
+            if !Self.showsFully(s) || toAdd.count >= limit { s.isEnabled = false }
             names.insert(s.name)
             all.append(s)
             toAdd.append(s)
         }
-        overrides = toAdd.map(\.name).filter { ShellGenerator.existingCommand(named: $0) != nil }
+        for s in toAdd {
+            if case .error(let reason) = ShellGenerator.validate(s, among: all) {
+                problems.append("\(s.name) (\(reason))")
+            } else if s.isEnabled, ShellGenerator.existingCommand(named: s.name) != nil {
+                // A turned off or broken shortcut isn't in the shell, so it replaces nothing.
+                overrides.append(s.name)
+            }
+        }
     }
 
+    /// Whether the one line in the confirmation shows everything the shortcut does.
+    static func showsFully(_ s: Shortcut) -> Bool {
+        s.kind != .command || !s.command.trimmingCharacters(in: .whitespacesAndNewlines).contains("\n")
+    }
+
+    /// How many come in turned off, because the confirmation can't show all they do.
+    var turnedOff: Int { toAdd.filter { !$0.isEnabled }.count }
+
     /// The text for the confirmation: each name with what it does, and a warning for replaced commands.
-    func summary(limit: Int = 12) -> String {
-        var lines = toAdd.prefix(limit).map { "\($0.name): \($0.subtitle)" }
-        if toAdd.count > limit { lines.append("and \(toAdd.count - limit) more") }
+    func summary() -> String {
+        var lines = toAdd.prefix(limit).map { s -> String in
+            let more = s.kind == .command ? s.command.trimmingCharacters(in: .whitespacesAndNewlines)
+                .split(separator: "\n", omittingEmptySubsequences: false).count - 1 : 0
+            return "\(s.name): \(s.subtitle)" + (more > 0 ? " (+\(more) more line\(more == 1 ? "" : "s"), comes in turned off)" : "")
+        }
+        if toAdd.count > limit { lines.append("and \(toAdd.count - limit) more, these come in turned off") }
         var text = lines.joined(separator: "\n")
         if !overrides.isEmpty {
             text += "\n\nThese replace commands already on this Mac: \(overrides.joined(separator: ", "))."
         }
+        if !problems.isEmpty {
+            text += "\n\nThese won't work until you fix them: \(problems.joined(separator: "; "))."
+        }
         if skipped > 0 {
             text += "\n\n\(skipped) already there will be skipped."
+        }
+        if turnedOff > 0 {
+            text += "\n\nCheck the ones that come in turned off in the editor, then enable them."
         }
         text += "\n\nImported shortcuts work in every new terminal."
         return text

@@ -12,8 +12,18 @@ final class ShortcutStore {
     }
     var selection: Shortcut.ID?
     var section: AppSection = .mine
+    /// The group picked in the sidebar: My Shortcuts then only lists that group.
+    var groupFilter: String?
     /// Shows the sheet that asks what a new shortcut should do.
     var isCreating = false
+    /// The kind the New Shortcut sheet starts with.
+    var creatingKind: ShortcutKind = .command
+    /// A shortcut to start the New Shortcut sheet with, from an example in Terminal Basics.
+    var creatingDraft: Shortcut?
+    /// Asks for a group sheet: a new group (moving a shortcut into it, if one is given) or editing one.
+    var groupSheet: GroupSheetRequest?
+    /// Asks to confirm deleting a group.
+    var deletingGroup: String?
     var lastError: String?
     /// Set when the saved file couldn't be fully read. Stays until the next launch, unlike `lastError`.
     var loadError: String?
@@ -25,6 +35,14 @@ final class ShortcutStore {
     /// Every command installed on this Mac that isn't already one of the hand written basics. Loaded in the background.
     var installedCommands: [Catalog.Basic] = []
     var allBasics: [Catalog.Basic] { Catalog.basics + installedCommands }
+    /// Colors people picked for their groups. Groups without one get `GroupColor.automatic`.
+    var groupColors: [String: GroupColor] = [:] {
+        didSet { if persists { GroupColors.save(groupColors) } }
+    }
+    /// Groups people made themselves, in their order. They stay even while no shortcut is in them.
+    var savedGroups: [String] = [] {
+        didSet { if persists { UserDefaults.standard.set(savedGroups, forKey: GroupColors.groupsKey) } }
+    }
 
     static let dataURL = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -45,6 +63,8 @@ final class ShortcutStore {
 
     init() {
         let migrated = Migration.run()
+        groupColors = GroupColors.load()
+        savedGroups = UserDefaults.standard.stringArray(forKey: GroupColors.groupsKey) ?? []
         load()
         refreshConnections()
         rescan()
@@ -59,7 +79,7 @@ final class ShortcutStore {
         NotificationCenter.default.addObserver(
             forName: NSApplication.willTerminateNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.saveNow() }
+            MainActor.assumeIsolated { _ = self?.saveNow() }
         }
     }
 
@@ -88,8 +108,9 @@ final class ShortcutStore {
         if shortcuts[i] != shortcut { shortcuts[i] = shortcut }
     }
 
-    /// Opens the "New Shortcut" sheet.
-    func startCreating() {
+    /// Opens the "New Shortcut" sheet, starting with the given kind.
+    func startCreating(_ kind: ShortcutKind = .command) {
+        creatingKind = kind
         section = .mine
         isCreating = true
     }
@@ -101,7 +122,13 @@ final class ShortcutStore {
     func add(_ shortcut: Shortcut? = nil) {
         let s = shortcut ?? Shortcut.new(existing: shortcuts)
         shortcuts.append(s)
+        reveal(s)
+    }
+
+    /// Shows a shortcut in My Shortcuts, leaving a group filter it isn't in, so the list shows what the editor shows.
+    func reveal(_ s: Shortcut) {
         section = .mine
+        if let filter = groupFilter, filter != s.group { groupFilter = nil }
         selection = s.id
     }
 
@@ -129,8 +156,7 @@ final class ShortcutStore {
     func restore(_ shortcut: Shortcut, at index: Int, undoManager: UndoManager? = nil) {
         guard binding(for: shortcut.id) == nil else { return }
         shortcuts.insert(shortcut, at: min(index, shortcuts.count))
-        section = .mine
-        selection = shortcut.id
+        reveal(shortcut)
         undoManager?.registerUndo(withTarget: self) { [weak undoManager] store in
             MainActor.assumeIsolated { store.delete(shortcut.id, undoManager: undoManager) }
         }
@@ -144,9 +170,48 @@ final class ShortcutStore {
     // MARK: - Groups
 
     /// Group names in the order they first appear, without the empty "no group".
+    /// The groups people made, then any other group a shortcut is in (from an import or an idea).
     var groups: [String] {
         var seen = Set<String>()
-        return shortcuts.map(\.group).filter { !$0.isEmpty && seen.insert($0).inserted }
+        return (savedGroups + shortcuts.map(\.group)).filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// Why a name can't be a new group, or nil when it can.
+    func groupNameProblem(_ name: String, renaming old: String? = nil) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty { return "Give the group a name." }
+        // Another group with this name; the group being renamed doesn't count, so "work" → "Work" is fine.
+        if groups.contains(where: { $0 != old && $0.caseInsensitiveCompare(name) == .orderedSame }) {
+            return "There's already a group called “\(name)”."
+        }
+        return nil
+    }
+
+    /// Makes a group, even before any shortcut is in it.
+    @discardableResult
+    func createGroup(_ name: String, color: GroupColor) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard groupNameProblem(name) == nil else { return nil }
+        savedGroups.append(name)
+        groupColors[name] = color
+        return name
+    }
+
+    /// Removes the group. Its shortcuts stay, without a group.
+    func deleteGroup(_ group: String) {
+        savedGroups.removeAll { $0 == group }
+        groupColors[group] = nil
+        if groupFilter == group { groupFilter = nil }
+        renameGroup(group, to: "")
+    }
+
+    func color(ofGroup group: String) -> GroupColor {
+        groupColors[group] ?? GroupColor.automatic(for: group)
+    }
+
+    func setColor(_ color: GroupColor, ofGroup group: String) {
+        guard !group.isEmpty else { return }
+        groupColors[group] = color
     }
 
     func setGroup(_ group: String, for id: Shortcut.ID) {
@@ -155,9 +220,24 @@ final class ShortcutStore {
         update(s)
     }
 
+    /// Changes the groups' order, from the sidebar.
+    func moveGroups(from source: IndexSet, to destination: Int) {
+        var all = groups
+        all.move(fromOffsets: source, toOffset: destination)
+        savedGroups = all
+    }
+
     func renameGroup(_ old: String, to new: String) {
         let name = new.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !old.isEmpty, old != name else { return }
+        // The color goes with the group, unless the new name already has one of its own.
+        if let color = groupColors.removeValue(forKey: old), !name.isEmpty, groupColors[name] == nil {
+            groupColors[name] = color
+        }
+        if groupFilter == old { groupFilter = name.isEmpty ? nil : name }
+        if let i = savedGroups.firstIndex(of: old) {
+            if name.isEmpty || savedGroups.contains(name) { savedGroups.remove(at: i) } else { savedGroups[i] = name }
+        }
         shortcuts = shortcuts.map { s in
             var s = s
             if s.group == old { s.group = name }
@@ -201,7 +281,7 @@ final class ShortcutStore {
         var s = template
         s.id = UUID()
         shortcuts.append(s)
-        if select { section = .mine; selection = s.id }
+        if select { reveal(s) }
         return true
     }
 
@@ -256,8 +336,10 @@ final class ShortcutStore {
 
     /// Adds the shortcuts of a plan the user confirmed.
     func apply(_ plan: ImportPlan) {
-        shortcuts.append(contentsOf: plan.toAdd.filter { !hasShortcut(named: $0.name) })
-        flash("Imported \(plan.toAdd.count), skipped \(plan.skipped) already there")
+        let new = plan.toAdd.filter { !hasShortcut(named: $0.name) }
+        shortcuts.append(contentsOf: new)
+        let off = new.filter { !$0.isEnabled }.count
+        flash("Imported \(new.count), skipped \(plan.skipped) already there" + (off > 0 ? ", \(off) turned off" : ""))
     }
 
     // MARK: - Persistence

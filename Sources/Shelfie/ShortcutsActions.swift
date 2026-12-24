@@ -32,7 +32,7 @@ struct TerminalShortcutEntity: AppEntity {
 
 struct TerminalShortcutQuery: EntityStringQuery {
     @MainActor
-    private var all: [Shortcut] { ShortcutStore.shared.shortcuts.filter(\.isEnabled) }
+    private var all: [Shortcut] { ShortcutStore.shared.shortcuts.filter { $0.isEnabled && $0.inShortcutsApp } }
 
     @MainActor
     func entities(for identifiers: [UUID]) async throws -> [TerminalShortcutEntity] {
@@ -65,6 +65,9 @@ private func lookup(_ entity: TerminalShortcutEntity) throws -> Shortcut {
     }
     guard s.isEnabled else {
         throw ActionError(message: "The shortcut “\(s.name)” is turned off in Shelfie.")
+    }
+    guard s.inShortcutsApp else {
+        throw ActionError(message: "The shortcut “\(s.name)” isn't shown in the Shortcuts app. Turn it on in Shelfie.")
     }
     if case .error(let problem) = ShellGenerator.validate(s, among: store.shortcuts) {
         throw ActionError(message: "The shortcut “\(s.name)” has a problem: \(problem)")
@@ -139,7 +142,12 @@ struct GetShortcutOutputIntent: AppIntent {
 
 /// Runs a script with zsh outside any terminal window and collects everything it prints.
 enum BackgroundShell {
+    /// More output than this stops the command: Try It and Get Output only show text.
+    static let outputLimit = 1_000_000
+
     /// `arguments` reach the script as `$1`, `$2`, … and are never run as code.
+    /// After `timeout`, or once the shell is done, everything it started is stopped too,
+    /// also things it put in the background (`server &`), so nothing outlives the run.
     static func run(_ script: String, arguments: [String] = [], in folder: String,
                     timeout: TimeInterval = 120) async throws -> String {
         try await Task.detached {
@@ -154,20 +162,66 @@ enum BackgroundShell {
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = pipe
+
+            let output = Output()
+            let reader = pipe.fileHandleForReading
+            reader.readabilityHandler = { handle in
+                let data = handle.availableData
+                if data.isEmpty { handle.readabilityHandler = nil; output.finish() } else { output.append(data) }
+            }
+            let exited = DispatchSemaphore(value: 0)
+            process.terminationHandler = { _ in exited.signal() }
             try process.run()
-            let timer = DispatchWorkItem { if process.isRunning { process.terminate() } }
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: timer)
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            timer.cancel()
-            let text = String(decoding: data, as: UTF8.self)
+            // The shell leads its own process group, so this reaches everything it started.
+            let group = -process.processIdentifier
+
+            var timedOut = false
+            let deadline = Date().addingTimeInterval(timeout)
+            while exited.wait(timeout: .now() + 0.1) == .timedOut {
+                if output.isOverLimit { break }
+                if Date() >= deadline { timedOut = true; break }
+            }
+            if process.isRunning {
+                kill(group, SIGTERM)
+                if exited.wait(timeout: .now() + 1) == .timedOut { kill(group, SIGKILL); exited.wait() }
+            }
+            // Give the last output a moment, then stop what the shell left running in the background.
+            output.waitForEnd(seconds: 0.3)
+            kill(group, SIGKILL)
+            reader.readabilityHandler = nil
+
+            let text = output.text
                 .replacingOccurrences(of: #"\u{1B}\[[0-9;]*[A-Za-z]"#, with: "", options: .regularExpression)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            if process.terminationReason == .uncaughtSignal {
+            if timedOut {
                 throw ActionError(message: "Stopped after \(Int(timeout)) seconds.\n\(text)")
+            }
+            if output.isOverLimit {
+                throw ActionError(message: "Stopped: it printed more than \(outputLimit / 1_000_000) MB.\n\(text.prefix(2_000))")
             }
             return text
         }.value
+    }
+
+    /// Output collected from another thread, up to the limit.
+    private final class Output: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+        private var over = false
+        private let ended = DispatchSemaphore(value: 0)
+
+        func append(_ chunk: Data) {
+            lock.lock(); defer { lock.unlock() }
+            guard !over else { return }
+            data.append(chunk.prefix(BackgroundShell.outputLimit + 1 - data.count))
+            if data.count > BackgroundShell.outputLimit { over = true }
+        }
+
+        func finish() { ended.signal() }
+        func waitForEnd(seconds: Double) { _ = ended.wait(timeout: .now() + seconds) }
+
+        var isOverLimit: Bool { lock.lock(); defer { lock.unlock() }; return over }
+        var text: String { lock.lock(); defer { lock.unlock() }; return String(decoding: data, as: UTF8.self) }
     }
 }
 

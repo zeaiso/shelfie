@@ -38,6 +38,7 @@ middle one (0.3.0). Check the current one with `gh release list --repo zeaiso/sh
 4. **Release notes**: write them to a temp file (see `writing-docs` for the tone). Sections:
    "What's new" with a bold lead per feature, "Smaller things", and "Install" (DMG steps plus the
    Homebrew lines). Only mention what changed since the last tag: `git log --oneline v0.2.0..HEAD`.
+   Put the same notes, without "Install", at the top of `docs/changelog.md` and commit that before the release.
 5. **Publish** (after the owner says yes):
    ```bash
    gh release create v0.3.0 dist/Shelfie-0.3.0.dmg dist/Shelfie-0.3.0.zip \

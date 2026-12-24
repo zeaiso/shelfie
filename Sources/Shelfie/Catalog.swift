@@ -5,6 +5,8 @@ import Foundation
 struct Idea: Identifiable, Hashable {
     var id: String { shortcut.name }
     let category: String
+    /// Where the idea is listed. Usually its category, "From Your Mac" for folders found in the home folder.
+    var topic: String
     let summary: String
     let usage: String
     let requirement: String?
@@ -13,6 +15,7 @@ struct Idea: Identifiable, Hashable {
     init(_ category: String, _ name: String, _ kind: ShortcutKind, _ value: String,
          summary: String, usage: String? = nil, requires: String? = nil) {
         self.category = category
+        self.topic = category
         self.summary = summary
         self.usage = usage ?? name
         self.requirement = requires
@@ -65,11 +68,15 @@ enum Catalog {
         var result = folders.compactMap { folder -> Idea? in
             let name = commandName(for: folder)
             guard !name.isEmpty, seen.insert(name).inserted else { return nil }
-            return Idea("Folders", name, .goToFolder, "~/\(folder)", summary: "Jump into your \(folder) folder")
+            var idea = Idea("Folders", name, .goToFolder, "~/\(folder)", summary: "Jump into your \(folder) folder")
+            idea.topic = Catalog.fromYourMac
+            return idea
         }
         if fm.fileExists(atPath: home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs").path) {
-            result.append(Idea("Folders", "icloud", .goToFolder, "~/Library/Mobile Documents/com~apple~CloudDocs",
-                               summary: "Jump into your iCloud Drive"))
+            var idea = Idea("Folders", "icloud", .goToFolder, "~/Library/Mobile Documents/com~apple~CloudDocs",
+                            summary: "Jump into your iCloud Drive")
+            idea.topic = Catalog.fromYourMac
+            result.append(idea)
         }
         return result
     }
@@ -294,9 +301,28 @@ enum Catalog {
              summary: "Unmute your Mac"),
     ]
 
-    static func categories(of ideas: [Idea]) -> [String] {
+    /// The topic for folders Shelfie found in the home folder.
+    static let fromYourMac = "From Your Mac"
+
+    /// The topics in the order the ideas list them.
+    static func topics(of ideas: [Idea]) -> [String] {
         var seen = Set<String>()
-        return ideas.map(\.category).filter { seen.insert($0).inserted }
+        return ideas.map(\.topic).filter { seen.insert($0).inserted }
+    }
+
+    static func symbol(forTopic topic: String) -> String {
+        switch topic {
+        case fromYourMac: "laptopcomputer"
+        case "Folders": "folder"
+        case "Finder": "macwindow"
+        case "Clipboard": "doc.on.clipboard"
+        case "System": "command"
+        case "Network": "network"
+        case "Git": "arrow.triangle.branch"
+        case "Development": "chevron.left.forwardslash.chevron.right"
+        case "Everyday": "sun.max"
+        default: "lightbulb"
+        }
     }
 
     // MARK: - macOS basics: commands and keys that already exist
@@ -304,7 +330,39 @@ enum Catalog {
     struct Example: Hashable {
         let code: String
         let meaning: String
+
+        /// Deletes whole folders, forces or erases, so it's shown in red.
+        var isRisky: Bool {
+            var words = code.split(separator: " ").map(String.init)
+            if words.first == "sudo" { words.removeFirst() }
+            let flags = words.dropFirst().filter { $0.hasPrefix("-") && !$0.hasPrefix("--") }
+            switch words.first {
+            case "rm": return flags.contains { $0.contains("r") || $0.contains("f") }
+            case "kill", "killall": return flags.contains("-9")
+            case "diskutil": return words.contains { $0.lowercased().hasPrefix("erase") }
+            default: return false
+            }
+        }
     }
+
+    /// A warning shown before people run a command that can't be undone or can break things.
+    struct Caution: Hashable {
+        enum Level { case careful, warning }
+        let level: Level
+        let text: String
+    }
+
+    /// Warnings by command name. "Careful" for what destroys data, a warning for what can surprise.
+    static let cautions: [String: Caution] = [
+        "rm": Caution(level: .careful, text: "Check the path twice. Use rm -i to confirm each file, or move files to the Trash in Finder."),
+        "sudo": Caution(level: .careful, text: "It runs as the administrator, with no safety net. Only use it with commands you understand."),
+        "diskutil": Caution(level: .careful, text: "Some of its actions erase whole disks. Read the disk's name twice before you press Return."),
+        "mv": Caution(level: .warning, text: "A file with the same name at the new place is replaced without asking. Use mv -i to be asked."),
+        "chmod": Caution(level: .warning, text: "The wrong permissions can lock you out of a file, or let anyone read it. Avoid chmod 777."),
+        "kill": Caution(level: .warning, text: "The program stops, and work it didn't save is lost. kill -9 doesn't even let it clean up."),
+        "killall": Caution(level: .warning, text: "Every program with that name stops, and work it didn't save is lost."),
+        "defaults": Caution(level: .warning, text: "It changes hidden settings. Write down the old value first, so you can put it back."),
+    ]
 
     struct Basic: Identifiable, Hashable {
         enum Kind: String {
@@ -323,6 +381,17 @@ enum Catalog {
         var group: String? = nil
         var hasManual = true
         var manPage: String? { kind == .key || !hasManual ? nil : title.components(separatedBy: " ").first }
+        var caution: Caution? { kind == .key ? nil : Catalog.cautions[title] }
+
+        /// Where it works, shown as a badge.
+        var platform: String {
+            switch kind {
+            case .unix: "Mac and Linux"
+            case .command: "Mac only"
+            case .key: "Any terminal app"
+            case .installed: (group ?? "On this Mac").replacingOccurrences(of: "Installed with ", with: "With ")
+            }
+        }
 
         init(id: String, kind: Kind, title: String, summary: String, examples: [Example]) {
             self.id = id; self.kind = kind; self.title = title; self.summary = summary; self.examples = examples
@@ -387,8 +456,9 @@ enum Catalog {
         ]),
         unix("rm", "Delete files. Careful: there's no Trash, it's gone right away.", [
             ("rm file.txt", "delete a file"),
-            ("rm -r folder", "delete a folder and everything in it"),
             ("rm -i *.log", "ask before deleting each file"),
+            ("rm -r folder", "delete a folder and everything in it"),
+            ("rm -rf build", "the same, without asking. Be very careful"),
         ]),
         unix("cat", "Print a file.", [
             ("cat notes.txt", "show the whole file"),
