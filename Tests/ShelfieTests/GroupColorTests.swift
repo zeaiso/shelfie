@@ -33,6 +33,7 @@ final class GroupColorTests: XCTestCase {
         XCTAssertEqual(args(#"lsof -ti tcp:"$1""#), ["first"])
         XCTAssertEqual(args(#"python3 -m http.server "${1:-8000}""#), ["[first]"])
         XCTAssertEqual(args(#"cp "$1" "$2""#), ["first", "second"])
+        XCTAssertEqual(args(#"printf '%s' "$2""#), ["first", "second"], "the second word needs a first one")
         XCTAssertEqual(args(#"npm run "$@""#), ["words…"])
         XCTAssertEqual(ShortcutEditor.arguments(of: Shortcut(name: "p", kind: .goToFolder, folderPath: "~")), [])
     }

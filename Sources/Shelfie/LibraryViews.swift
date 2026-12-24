@@ -154,7 +154,10 @@ private struct IdeaCard: View {
             .stroke(hovering ? Color.accentColor.opacity(0.6) : Color(nsColor: .separatorColor)))
         .contentShape(RoundedRectangle(cornerRadius: Corner.radius))
         .onHover { hovering = $0 }
+        .focusable(interactions: .activate)
         .onTapGesture(perform: openPage)
+        .onKeyPress(.return) { openPage(); return .handled }
+        .onKeyPress(.space) { openPage(); return .handled }
         .help("Click to see what it does")
     }
 }

@@ -173,8 +173,9 @@ struct ShortcutEditor: View {
         case .command:
             let c = s.command
             if c.contains("$@") || c.contains("$*") { return ["words…"] }
-            let numbers = (1...9).filter { c.contains("$\($0)") || c.contains("${\($0)") }
-            return numbers.map { n in c.contains("${\(n):-") ? "[\(Self.ordinal(n))]" : Self.ordinal(n) }
+            // Every place up to the highest one used: a command that only reads $2 still needs a first word.
+            guard let highest = (1...9).last(where: { c.contains("$\($0)") || c.contains("${\($0)") }) else { return [] }
+            return (1...highest).map { n in c.contains("${\(n):-") ? "[\(Self.ordinal(n))]" : Self.ordinal(n) }
         }
     }
 

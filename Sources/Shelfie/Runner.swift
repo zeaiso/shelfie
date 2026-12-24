@@ -77,10 +77,12 @@ enum Runner {
             let folder = URL(fileURLWithPath: path)
             if shortcut.folderAction != .finder, let app {
                 NSWorkspace.shared.open([folder], withApplicationAt: app,
-                                        configuration: NSWorkspace.OpenConfiguration())
+                                        configuration: NSWorkspace.OpenConfiguration(),
+                                        completionHandler: reportFailure(store))
             }
-            if shortcut.folderAction != .terminal {
-                NSWorkspace.shared.open(folder)
+            if shortcut.folderAction != .terminal, !NSWorkspace.shared.open(folder) {
+                fail("Couldn't open the folder for “\(shortcut.name)” in Finder.", store)
+                return false
             }
             return true
 
@@ -92,8 +94,7 @@ enum Runner {
             let usable = !store.connectedShells.isEmpty && written && shortcut.isEnabled
                 && !ShellGenerator.validate(shortcut, among: store.shortcuts).isError
             let text = usable ? shortcut.name : shortcut.command
-            runInTerminal(text, store: store)
-            return true
+            return runInTerminal(text, store: store)
         }
     }
 
@@ -110,11 +111,22 @@ enum Runner {
             return false
         }
         if items.isEmpty {
-            NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+            NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration(),
+                                               completionHandler: reportFailure(store))
         } else {
-            NSWorkspace.shared.open(items, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+            NSWorkspace.shared.open(items, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration(),
+                                    completionHandler: reportFailure(store))
         }
         return true
+    }
+
+    /// macOS says a moment later whether an app really opened (a damaged app passes the checks before).
+    /// Then the error is shown like any other.
+    private static func reportFailure(_ store: ShortcutStore) -> @Sendable (NSRunningApplication?, Error?) -> Void {
+        { _, error in
+            guard let message = error?.localizedDescription else { return }
+            Task { @MainActor in fail(message, store) }
+        }
     }
 
     /// What stops a folder shortcut from running, or nil if nothing does.
@@ -130,10 +142,12 @@ enum Runner {
         return nil
     }
 
-    static func runInTerminal(_ command: String, store: ShortcutStore) {
+    /// False when the terminal didn't get the command: not allowed, cancelled or another error.
+    @discardableResult
+    static func runInTerminal(_ command: String, store: ShortcutStore) -> Bool {
         var error: NSDictionary?
         NSAppleScript(source: TerminalApp.current.script(running: command))?.executeAndReturnError(&error)
-        guard let error else { return }
+        guard let error else { return true }
         let code = error[NSAppleScript.errorNumber] as? Int ?? 0
         if code == -1743 {
             let alert = NSAlert()
@@ -149,6 +163,7 @@ enum Runner {
         } else if code != -128 { // -128 means the user cancelled
             fail(error[NSAppleScript.errorMessage] as? String ?? "Couldn't run the shortcut.", store)
         }
+        return false
     }
 
     private static func fail(_ message: String, _ store: ShortcutStore) {

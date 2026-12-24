@@ -156,7 +156,12 @@ private struct ConnectionNote: View {
             } else {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
                 let shells = ShellKind.allCases.filter { store.connectedShells.contains($0) }.map(\.title)
-                Text("Shelfie is connected to \(shells.joined(separator: ", ")). New shortcuts work in every new terminal window.")
+                Text("Shelfie is connected to \(shells.joined(separator: ", ")). New shortcuts work in new \(shells.joined(separator: " and ")) windows.")
+                if !store.connectedShells.contains(preferred) {
+                    Button("Connect \(preferred.title)") { store.connect(preferred) }
+                        .controlSize(.small)
+                        .help("Adds one line to \(preferred.displayConfigPath). A backup is made first.")
+                }
             }
         }
         .font(.callout)

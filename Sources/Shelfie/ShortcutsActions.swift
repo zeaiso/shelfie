@@ -189,6 +189,15 @@ enum BackgroundShell {
             output.waitForEnd(seconds: 0.3)
             kill(group, SIGKILL)
             reader.readabilityHandler = nil
+            // Take what is still waiting in the pipe, without waiting for more.
+            let fd = reader.fileDescriptor
+            _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+            var buffer = [UInt8](repeating: 0, count: 65_536)
+            while !output.isOverLimit {
+                let count = read(fd, &buffer, buffer.count)
+                guard count > 0 else { break }
+                output.append(Data(buffer[0..<count]))
+            }
 
             let text = output.text
                 .replacingOccurrences(of: #"\u{1B}\[[0-9;]*[A-Za-z]"#, with: "", options: .regularExpression)
@@ -198,6 +207,9 @@ enum BackgroundShell {
             }
             if output.isOverLimit {
                 throw ActionError(message: "Stopped: it printed more than \(outputLimit / 1_000_000) MB.\n\(text.prefix(2_000))")
+            }
+            if process.terminationReason == .uncaughtSignal {
+                throw ActionError(message: "Stopped by signal \(process.terminationStatus).\n\(text)")
             }
             return text
         }.value

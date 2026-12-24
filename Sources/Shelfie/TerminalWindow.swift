@@ -202,7 +202,8 @@ struct TreeSidebar: View {
     }
 
     private func file(_ s: Shortcut, indent: CGFloat) -> some View {
-        let problem = ShellGenerator.validate(s, among: store.shortcuts).message != nil
+        let validation = ShellGenerator.validate(s, among: store.shortcuts)
+        let problem = validation.message != nil
         return HStack {
             Text(s.isEnabled ? s.name : "# \(s.name)")
                 .foregroundStyle(s.isEnabled ? .primary : .secondary)
@@ -218,6 +219,7 @@ struct TreeSidebar: View {
         .tag(TreeItem.shortcut(s.id))
         .contextMenu {
             Button("Run in \(TerminalApp.current.title)") { Runner.run(s, store: store) }
+                .disabled(validation.isError)
             Button(s.isEnabled ? "Disable" : "Enable") { var c = s; c.isEnabled.toggle(); store.update(c) }
             Button("Duplicate") { store.duplicate(s.id) }
             Divider()

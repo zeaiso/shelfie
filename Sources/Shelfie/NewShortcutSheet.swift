@@ -203,7 +203,8 @@ struct NewShortcutSheet: View {
                 case .both: Text("\(folder) % ▌   and it opens in Finder").foregroundStyle(.secondary)
                 }
             case .openApp:
-                Text("Opens the current folder in \(draft.appName.isEmpty ? "the app" : draft.appName)").foregroundStyle(.secondary)
+                Text("Opens \(draft.defaultToCurrentFolder ? "the current folder" : "the file or folder you type after it") in \(draft.appName.isEmpty ? "the app" : draft.appName)")
+                    .foregroundStyle(.secondary)
             case .command:
                 Text(draft.command.isEmpty ? "runs your command" : "runs: \(draft.command.split(separator: "\n").first ?? "")")
                     .foregroundStyle(.secondary)

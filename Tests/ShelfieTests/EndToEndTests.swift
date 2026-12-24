@@ -26,7 +26,14 @@ final class EndToEndTests: XCTestCase {
               ShortcutStore.dataURL.resolvingSymlinksInPath().path.hasPrefix(fake.path) else {
             throw XCTSkip("CFFIXED_USER_HOME must point at SHELFIE_E2E_HOME, or this would use your real home.")
         }
+        // The account's own home, whatever CFFIXED_USER_HOME says: never empty that one.
+        let account = getpwuid(getuid()).flatMap { URL(fileURLWithPath: String(cString: $0.pointee.pw_dir)).resolvingSymlinksInPath().path }
+        guard let account, fake.path != account, !account.hasPrefix(fake.path + "/"), fake.path != "/" else {
+            throw XCTSkip("SHELFIE_E2E_HOME must be a throwaway folder, not your home folder.")
+        }
         home = fake
+        // Shells started by the app (Get Output) read HOME, so they stay in the fake home too.
+        setenv("HOME", fake.path, 1)
         // Start from an empty fake home every time.
         for item in (try? fm.contentsOfDirectory(at: home, includingPropertiesForKeys: nil)) ?? [] {
             try fm.removeItem(at: item)

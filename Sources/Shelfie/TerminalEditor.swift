@@ -20,7 +20,7 @@ struct TerminalEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     code(s, validation)
-                    TryIt(shortcut: s, blocked: validation.isError)
+                    TryIt(shortcut: s, problem: validation.isError ? validation.message : nil)
                 }
                 .padding(.horizontal, 28).padding(.vertical, 24)
                 .frame(maxWidth: 820, alignment: .leading)
@@ -193,7 +193,9 @@ struct TerminalEditor: View {
 /// Type what you'd type after the name, press Return, and see what it prints. Nothing is saved.
 private struct TryIt: View {
     let shortcut: Shortcut
-    let blocked: Bool
+    /// Why it can't run yet, or nil when it can.
+    let problem: String?
+    private var blocked: Bool { problem != nil }
     @Environment(ShortcutStore.self) private var store
     @State private var arguments = ""
     @State private var output = ""
@@ -214,14 +216,15 @@ private struct TryIt: View {
                 Text("~ % ").foregroundStyle(.secondary)
                 Text(shortcut.name).foregroundStyle(.green)
                 Text(" ")
-                TextField("", text: $arguments, prompt: Text(shortcut.kind == .command ? "words to pass, then Return" : "press Return"))
+                TextField("", text: $arguments, prompt: Text(shortcut.kind == .command ? "words to pass, then Return"
+                                                            : shortcut.kind == .openApp ? "a file or folder, or just Return" : "press Return"))
                     .textFieldStyle(.plain)
                     .onSubmit(run)
                     .disabled(running || blocked)
                 if running { ProgressView().controlSize(.small) }
             }
-            if blocked {
-                Text("Fix the problem below first.").foregroundStyle(.orange).font(.caption)
+            if let problem {
+                Text("Fix this first: \(problem)").foregroundStyle(.orange).font(.caption)
             } else if !output.isEmpty {
                 Text(output)
                     .foregroundStyle(.secondary)
@@ -240,7 +243,19 @@ private struct TryIt: View {
     private func run() {
         guard !running, !blocked else { return }
         guard shortcut.kind == .command else {
-            output = Runner.run(shortcut, store: store) ? RunNotice.text(for: shortcut) : (store.lastError ?? "Couldn't open it.")
+            let opened: Bool
+            if shortcut.kind == .openApp {
+                // Like the function: the files you typed, or the folder you're in (here: home) when it's set to.
+                let home = FileManager.default.homeDirectoryForCurrentUser
+                var items = ShellWords.split(arguments).map {
+                    URL(fileURLWithPath: ($0 as NSString).expandingTildeInPath, relativeTo: home).standardizedFileURL
+                }
+                if items.isEmpty, shortcut.defaultToCurrentFolder { items = [home] }
+                opened = Runner.open(shortcut, with: items, store: store)
+            } else {
+                opened = Runner.run(shortcut, store: store)
+            }
+            output = opened ? RunNotice.text(for: shortcut) : (store.lastError ?? "Couldn't open it.")
             return
         }
         running = true

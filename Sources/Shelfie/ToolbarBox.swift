@@ -158,11 +158,14 @@ private struct SearchTextField: NSViewRepresentable {
             // SwiftUI swaps the toolbar's field for a new one when a search selects another shortcut, and the
             // keyboard went nowhere. If that happened, hand the keyboard to the new field to keep typing.
             guard let window = field.window else { return }
+            // Only once: after that, where the keyboard is was the user's choice.
+            var recovered = false
             for delay in [0.05, 0.3] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    guard field.window == nil, let root = window.contentView?.superview,
+                    guard !recovered, field.window == nil, let root = window.contentView?.superview,
                           let next = Self.searchField(in: root), next.currentEditor() == nil,
                           window.makeFirstResponder(next) else { return }
+                    recovered = true
                     next.currentEditor()?.selectedRange = NSRange(location: (next.stringValue as NSString).length, length: 0)
                 }
             }

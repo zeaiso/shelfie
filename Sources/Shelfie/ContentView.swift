@@ -303,6 +303,8 @@ struct MyShortcutsList: View {
         // Keep the editor on something you can see: picking a group or searching selects its first shortcut.
         .onChange(of: store.groupFilter, initial: true) { keepSelectionVisible() }
         .onChange(of: search) { keepSelectionVisible() }
+        // Also after moving the selected shortcut to another group or deleting it.
+        .onChange(of: list.map(\.id)) { keepSelectionVisible() }
         .toolbar {
             BoxedItem {
                 Button { store.startCreating() } label: { Label("New Shortcut", systemImage: "plus") }

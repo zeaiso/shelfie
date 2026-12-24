@@ -107,7 +107,7 @@ struct Shortcut: Identifiable, Codable, Hashable {
         case .openApp: appPath.isEmpty ? "No app selected" : "Opens in \(appName)"
         case .goToFolder: folderPath.isEmpty ? "No folder selected" : (folderPath as NSString).abbreviatingWithTildeInPath
         case .command:
-            command.split(separator: "\n").first.map(String.init) ?? "Empty command"
+            command.split(whereSeparator: \.isNewline).first.map(String.init) ?? "Empty command"
         }
     }
 
@@ -168,7 +168,7 @@ struct ImportPlan {
 
     /// Whether the one line in the confirmation shows everything the shortcut does.
     static func showsFully(_ s: Shortcut) -> Bool {
-        s.kind != .command || !s.command.trimmingCharacters(in: .whitespacesAndNewlines).contains("\n")
+        s.kind != .command || !s.command.trimmingCharacters(in: .whitespacesAndNewlines).contains(where: \.isNewline)
     }
 
     /// How many come in turned off, because the confirmation can't show all they do.
@@ -178,8 +178,11 @@ struct ImportPlan {
     func summary() -> String {
         var lines = toAdd.prefix(limit).map { s -> String in
             let more = s.kind == .command ? s.command.trimmingCharacters(in: .whitespacesAndNewlines)
-                .split(separator: "\n", omittingEmptySubsequences: false).count - 1 : 0
-            return "\(s.name): \(s.subtitle)" + (more > 0 ? " (+\(more) more line\(more == 1 ? "" : "s"), comes in turned off)" : "")
+                .split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).count - 1 : 0
+            // An app's name alone could stand for any app: show where it is and what typing the name alone does.
+            let app = s.kind == .openApp && !s.appPath.isEmpty
+                ? " (\(s.appPath)\(s.defaultToCurrentFolder ? ", with the current folder when typed alone" : ""))" : ""
+            return "\(s.name): \(s.subtitle)\(app)" + (more > 0 ? " (+\(more) more line\(more == 1 ? "" : "s"), comes in turned off)" : "")
         }
         if toAdd.count > limit { lines.append("and \(toAdd.count - limit) more, these come in turned off") }
         var text = lines.joined(separator: "\n")

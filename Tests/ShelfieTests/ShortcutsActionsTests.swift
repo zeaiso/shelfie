@@ -60,4 +60,13 @@ final class ShortcutsActionsTests: XCTestCase {
             XCTAssertTrue(error.message.hasPrefix("Stopped: it printed more than"))
         }
     }
+
+    func testAShellThatGetsKilledIsAnError() async throws {
+        do {
+            _ = try await BackgroundShell.run("echo before; kill -KILL $$", in: FileManager.default.temporaryDirectory.path)
+            XCTFail("should have thrown")
+        } catch let error as ActionError {
+            XCTAssertEqual(error.message, "Stopped by signal 9.\nbefore")
+        }
+    }
 }
